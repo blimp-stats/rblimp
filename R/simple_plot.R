@@ -9,19 +9,30 @@
 #' @param model an [`blimp_obj`]. The model must have a SIMPLE command output saved.
 #' @param ci a value between 0 and 1 specifying the credible interval size
 #' @param xvals a list of values to evaluate for the focal variable. If empty, they will automatically be determined
-#' @param ... arguments passed to the internal [`ggplot2::geom_line`] call used to generate the median lines.
+#' @param ... arguments passed to the internal [`ggplot2::geom_line`] call used to generate the median lines
+#' (for a nominal focal predictor, to the [`ggplot2::geom_linerange`] call for the credible intervals).
 #' @returns a [`ggplot2::ggplot`] plot
 #' @details
 #' To change colors use ggplot2's scale system. Both fill and color are used. See
 #' [`ggplot2::aes_colour_fill_alpha`] for more information about setting a manual set of colors.
 #' The transparency of the credible bands is set with [`blimp_style`].
 #'
-#' For nominal moderators, wrap the dummy codes in `join(...)` so they are
-#' treated as a single compound moderator (one set of colored lines instead of
-#' separate facets):
-#'   \deqn{\code{focal | join(moderator.1, moderator.2)}}
-#' `join()` works for any user-controlled bundling, not just nominal dummies;
-#' however it is only valid in the first (color/legend) position of the formula.
+#' For a nominal focal predictor, Blimp reports one conditional effect per dummy
+#' code. Give the variable's name to plot every category, or one dummy code
+#' (e.g., `focal.2`) to plot that category and the reference:
+#'   \deqn{\code{nominal_focal | moderator}}
+#' A dummy code is only 0 or 1, so each effect's intercept is the reference
+#' category and its intercept plus slope is the dummy's category. Each category
+#' is drawn as the posterior median with its credible interval, and `xvals` is
+#' not used.
+#'
+#' For a nominal moderator, give the variable's name: its dummy codes are
+#' treated as one moderator, labeled by category (e.g., `moderator @ 2`):
+#'   \deqn{\code{focal | nominal_moderator}}
+#' To bundle dummy codes or other moderators yourself, wrap them in `join(...)`;
+#' they are then labeled by their values (e.g., `moderator.2 @ 1, moderator.3 @ 0`):
+#'   \deqn{\code{focal | join(moderator.2, moderator.3)}}
+#' `join()` is only valid in the first (color/legend) position of the formula.
 #'
 #' A bare moderator plots every value Blimp emitted for it. To plot only some of
 #' them, use `at()` on its own -- it filters the values and names the moderator
@@ -163,6 +174,18 @@ simple_plot <- function(formula, model, ci = 0.95, xvals, ...) {
         mod_components[[bm]] <- comps_out
     }
 
+    # A bare nominal moderator is shown by its categories ("w @ 2") rather than
+    # its dummy codes ("w.2 @ 1, w.3 @ 0"). Keyed by display name.
+    nominal_mods <- list()
+    for (bm in names(mod_components)) {
+        base <- nominal_dummy_base(mod_components[[bm]], model)
+        if (is.null(base) || !is_equal(bm, base)) next
+        nominal_mods[[bm]] <- nominal_categories(
+            mod_components[[bm]], mod_components[[bm]], base, model
+        )
+    }
+    is_compound <- function(bm) length(mod_components[[bm]]) > 1 || !is.null(nominal_mods[[bm]])
+
     # Helper: extract the joined value string for a logical moderator in a SIMPLE row.
     # For a plain moderator this is just the raw label; for a compound (join'd
     # or nominal-expanded) moderator it joins "name @ value, name @ value".
@@ -172,6 +195,10 @@ simple_plot <- function(formula, model, ci = 0.95, xvals, ...) {
                         which(tolower(p$mods) == tolower(c))[1], integer(1))
         if (any(is.na(idx))) return(NA_character_)
         vals <- p$vals[idx]
+        if (!is.null(nominal_mods[[bare_mod]])) {
+            cat <- nominal_value(comps, vals, nominal_mods[[bare_mod]])
+            if (!is.null(cat)) return(cat)
+        }
         if (length(comps) == 1) return(vals[1])
         paste(paste(comps, '@', vals), collapse = ', ')
     }
@@ -179,10 +206,19 @@ simple_plot <- function(formula, model, ci = 0.95, xvals, ...) {
     # All SIMPLE moderator names that must be present in each matched row.
     required_components <- unique(unlist(mod_components))
 
+    # A nominal focal has one SIMPLE effect per dummy code. A bare name takes
+    # every dummy Blimp emitted (as for moderators); a dummy name takes that one.
+    focal_preds <- unique(unlist(lapply(parsed, function(p)
+        if (length(p$outcome) == 1 && is_equal(p$outcome, out) &&
+            length(p$predictor) == 1) p$predictor else NULL)))
+    focal_set <- resolve_mod_name(pre, focal_preds, model)
+    focal_base <- nominal_dummy_base(focal_set, model)
+    is_nominal_focal <- !is.null(focal_base)
+
     # Filter: outcome matches, predictor matches, every required component present
     keep <- vapply(parsed, function(p) {
         length(p$outcome) == 1 && length(p$predictor) == 1 &&
-            is_equal(p$outcome, out) && is_equal(p$predictor, pre) &&
+            is_equal(p$outcome, out) && any(is_equal(p$predictor, focal_set)) &&
             all(tolower(required_components) %in% tolower(p$mods))
     }, logical(1))
 
@@ -219,7 +255,7 @@ simple_plot <- function(formula, model, ci = 0.95, xvals, ...) {
         avail_pre <- unique(unlist(lapply(parsed, function(p)
             if (length(p$outcome) == 1 && is_equal(p$outcome, out) &&
                 length(p$predictor) == 1) p$predictor else NULL)))
-        if (!any(is_equal(pre, avail_pre))) throw_error(c(
+        if (!any(tolower(focal_set) %in% tolower(avail_pre))) throw_error(c(
             "Focal predictor {.field {pre}} is not in the SIMPLE output for outcome {.field {out}}.",
             i = "Focal predictors available for {.field {out}}: {avail_pre}"
         ))
@@ -310,7 +346,7 @@ simple_plot <- function(formula, model, ci = 0.95, xvals, ...) {
 
         combo_label <- unname(paste(paste(plot_mods, '@', unname(plot_vals)),
                                     collapse = ', '))
-        color_label <- if (length(color_components) == 1) {
+        color_label <- if (length(color_components) == 1 || !is.null(nominal_mods[[color_mod]])) {
             unname(paste('@', plot_vals[[color_mod]]))
         } else {
             unname(plot_vals[[color_mod]])
@@ -318,6 +354,7 @@ simple_plot <- function(formula, model, ci = 0.95, xvals, ...) {
         row <- data.frame(
             b0          = icept[, col],
             b1          = slope[, col],
+            focal_pred  = p$predictor,
             combo_label = combo_label,
             color_label = color_label
         )
@@ -325,7 +362,7 @@ simple_plot <- function(formula, model, ci = 0.95, xvals, ...) {
         # Add a synthetic column for any compound bare moderator (so the
         # auto-facet can reference it via the display name).
         for (bm in plot_mods) {
-            if (length(mod_components[[bm]]) > 1) row[[bm]] <- plot_vals[bm]
+            if (is_compound(bm)) row[[bm]] <- plot_vals[bm]
         }
         row
     }))
@@ -346,71 +383,103 @@ simple_plot <- function(formula, model, ci = 0.95, xvals, ...) {
 
     ## Generate predicted scores
 
-    # Handle xvals
-    if (missing(xvals)) {
-        ind <- is_equal(model@average_imp |> names(), pre)
-        if (sum(ind) != 1) {
-            ind <- is_equal(model@average_imp |> names(), paste0(pre, '.latent'))
-        }
-        if (sum(ind) != 1) {
-            # Some Blimp configurations (e.g. SIMULATE with nominal predictors)
-            # emit imputation CSVs without a header row, so the column names
-            # are unusable. Fall back to a sensible default range with a
-            # warning -- the user can still override via `xvals`.
-            cli::cli_alert_warning(c(
-                "Cannot locate focal predictor {.field {pre}} in imputed data; ",
-                "falling back to xvals = c(-3, 3). ",
-                "Pass {.arg xvals} explicitly to override."
-            ))
-            xvals <- seq(-3, 3, length.out = 100)
-        } else {
-            mu <- if (pre_is_cent) mean(model@average_imp[, ind]) else 0.0
-            l  <- unname(quantile(model@average_imp[, ind] - mu,
-                                  probs = c(0.01, 0.99), na.rm = TRUE))
-            # Round outward to a "nice" step (sized to the data magnitude)
-            # so the axis lands on tidy endpoints without overshooting.
-            l <- nice_outward(l)
-            xvals <- seq(l[1], l[2], length.out = 100)
-        }
-    } else if (length(xvals) == 2) {
-        xvals <- seq(xvals[1], xvals[2], length.out = 100)
-    }
-
     # Probabilities for quantiles
     ci_p  <- (1 - ci) / 2
     probs <- c(ci_p, 0.5, 1 - ci_p)
-
-    pred_score <- \(d) d[1] + d[2] * xvals
-    pred <- lapply(split(simple_data[, c("b0", "b1")], simple_data$mf),
-                   \(x) apply(x, 1, pred_score))
-    quan <- lapply(pred, \(x) apply(x, 1, quantile, p = probs))
 
     # Look up moderator values for each combo label (one representative row per combo)
     combo_lookup <- simple_data[!duplicated(simple_data$combo_label), ,
                                 drop = FALSE]
     rownames(combo_lookup) <- combo_lookup$combo_label
 
-    rib_data <- do.call('rbind', lapply(names(quan), \(x) {
+    # Add the moderator columns of combo label `x` to the plot rows `df`.
+    # Each moderator column carries its pre-formatted "name @ value"
+    # label so `+ facet_wrap(~ <mod>, ncol = 1)` produces the same
+    # strip text the default labeller would. Filtering is done via
+    # `at()` in the formula -- no need to inspect the data directly.
+    # A nominal moderator's column is "name @ category"; a join() column keeps
+    # its own "name @ value, name @ value" label.
+    add_mod_cols <- function(df, x) {
         ref <- combo_lookup[x, , drop = FALSE]
-        df <- data.frame(
-            l        = quan[[x]][1, ],
-            outcome  = quan[[x]][2, ],
-            h        = quan[[x]][3, ],
-            focal    = xvals,
-            m        = x,
-            panel    = x,
-            color    = ref$color_label
-        )
-        # Each moderator column carries its pre-formatted "name @ value"
-        # label so `+ facet_wrap(~ <mod>, ncol = 1)` produces the same
-        # strip text the default labeller would. Filtering is done via
-        # `at()` in the formula -- no need to inspect the data directly.
+        df$m     <- x
+        df$panel <- x
+        df$color <- ref$color_label
         for (fm in raw_data_mods) df[[fm]] <- paste(fm, '@', ref[[fm]])
         for (bm in plot_mods) {
-            if (length(mod_components[[bm]]) > 1) df[[bm]] <- ref[[bm]]
+            if (!is.null(nominal_mods[[bm]])) df[[bm]] <- paste(bm, '@', ref[[bm]])
+            else if (is_compound(bm)) df[[bm]] <- ref[[bm]]
         }
         df
-    }))
+    }
+
+    if (is_nominal_focal) {
+        # A dummy code is only 0 or 1, so each SIMPLE effect is evaluated at
+        # those two values: Blimp's intercept is the reference category and its
+        # intercept + slope is the dummy's category. The intercept is the same
+        # in every dummy's row, so the reference is taken from the first.
+        if (!missing(xvals)) cli::cli_alert_warning(
+            "{.arg xvals} is ignored for the nominal focal predictor {.field {focal_base}}."
+        )
+        all_dummies <- focal_preds[grepl(paste0('^', tolower(focal_base), '\\.[0-9]+$'), tolower(focal_preds))]
+        cats <- nominal_categories(focal_set, all_dummies, focal_base, model)
+        rib_data <- do.call('rbind', lapply(split(simple_data, simple_data$mf), \(s) {
+            by_dummy <- split(s, factor(s$focal_pred, levels = unique(s$focal_pred)))
+            draws <- c(list(by_dummy[[1]]$b0), lapply(by_dummy, \(d) d$b0 + d$b1))
+            q <- vapply(draws, quantile, numeric(3), probs = probs)
+            df <- data.frame(
+                l       = q[1, ],
+                outcome = q[2, ],
+                h       = q[3, ],
+                focal   = c(cats$reference, cats$codes[tolower(names(by_dummy))])
+            )
+            add_mod_cols(df, as.character(s$combo_label[1]))
+        }))
+        rib_data$focal <- factor(rib_data$focal, levels = c(cats$reference, cats$codes))
+    } else {
+        # Handle xvals
+        if (missing(xvals)) {
+            ind <- is_equal(model@average_imp |> names(), pre)
+            if (sum(ind) != 1) {
+                ind <- is_equal(model@average_imp |> names(), paste0(pre, '.latent'))
+            }
+            if (sum(ind) != 1) {
+                # Some Blimp configurations (e.g. SIMULATE with nominal predictors)
+                # emit imputation CSVs without a header row, so the column names
+                # are unusable. Fall back to a sensible default range with a
+                # warning -- the user can still override via `xvals`.
+                cli::cli_alert_warning(c(
+                    "Cannot locate focal predictor {.field {pre}} in imputed data; ",
+                    "falling back to xvals = c(-3, 3). ",
+                    "Pass {.arg xvals} explicitly to override."
+                ))
+                xvals <- seq(-3, 3, length.out = 100)
+            } else {
+                mu <- if (pre_is_cent) mean(model@average_imp[, ind]) else 0.0
+                l  <- unname(quantile(model@average_imp[, ind] - mu,
+                                      probs = c(0.01, 0.99), na.rm = TRUE))
+                # Round outward to a "nice" step (sized to the data magnitude)
+                # so the axis lands on tidy endpoints without overshooting.
+                l <- nice_outward(l)
+                xvals <- seq(l[1], l[2], length.out = 100)
+            }
+        } else if (length(xvals) == 2) {
+            xvals <- seq(xvals[1], xvals[2], length.out = 100)
+        }
+
+        pred_score <- \(d) d[1] + d[2] * xvals
+        pred <- lapply(split(simple_data[, c("b0", "b1")], simple_data$mf),
+                       \(x) apply(x, 1, pred_score))
+        quan <- lapply(pred, \(x) apply(x, 1, quantile, p = probs))
+
+        rib_data <- do.call('rbind', lapply(names(quan), \(x) {
+            add_mod_cols(data.frame(
+                l        = quan[[x]][1, ],
+                outcome  = quan[[x]][2, ],
+                h        = quan[[x]][3, ],
+                focal    = xvals
+            ), x)
+        }))
+    }
 
     # Order legend / facet panels by the underlying numeric value rather than
     # Blimp's emission order (so "-1 SD", "0", "+1 SD" appear in that order
@@ -444,10 +513,15 @@ simple_plot <- function(formula, model, ci = 0.95, xvals, ...) {
     subtitle <- if (length(subtitle_parts) == 0) deparse1(formula) else paste(subtitle_parts, collapse = '\n')
 
     draw_simple(list(
-        data = rib_data, subtitle = subtitle, y_label = out, x_label = pre,
-        color_label = color_mod, facet_mods = facet_mods
+        data = rib_data, subtitle = subtitle, y_label = out,
+        x_label = if (is_nominal_focal) focal_base else pre,
+        color_label = color_mod, facet_mods = facet_mods,
+        discrete = is_nominal_focal
     ), ...)
 }
+
+# Dodge width that sets the moderator values apart at each category of a nominal focal
+simple_dodge_width <- 0.4
 
 #' Internal function to draw the conditional regressions plot from its plot data `d`
 #' The saved plot keeps this function's environment, so it is given only what it draws.
@@ -474,12 +548,26 @@ draw_simple <- function(d, ...) {
         ggplot2::facet_grid(stats::as.formula(paste(lhs, "~", rhs)))
     }
 
+    # A nominal focal is drawn as each category's median with its credible
+    # interval, side by side for the moderator values; otherwise as lines with bands
+    estimates <- if (isTRUE(d$discrete)) {
+        dodge <- ggplot2::position_dodge(width = simple_dodge_width)
+        list(
+            ggplot2::geom_linerange(ggplot2::aes(ymin = l, ymax = h), position = dodge, ...),
+            summary_points(ggplot2::geom_point(ggplot2::aes(y = outcome), position = dodge))
+        )
+    } else {
+        list(
+            themed(ggplot2::geom_ribbon(ggplot2::aes(ymin = l, ymax = h), color = NA), alpha = list(ribbon.alpha = 0.2)),
+            ggplot2::geom_line(ggplot2::aes(y = outcome), ...)
+        )
+    }
+
     ## Make Conditional Effects Plot
     ggplot2::ggplot(d$data, ggplot2::aes(focal, color = moderator, fill = moderator)) + list(
-        themed(ggplot2::geom_ribbon(ggplot2::aes(ymin = l, ymax = h), color = NA), alpha = list(ribbon.alpha = 0.2)),
-        ggplot2::geom_line(ggplot2::aes(y = outcome), ...),
+        estimates,
         ggplot2::labs(
-            title    = 'Plot of Conditional Regressions',
+            title    = if (isTRUE(d$discrete)) 'Plot of Conditional Means' else 'Plot of Conditional Regressions',
             subtitle = d$subtitle,
             y        = d$y_label,
             x        = d$x_label,

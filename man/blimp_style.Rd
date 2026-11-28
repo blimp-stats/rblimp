@@ -37,11 +37,12 @@ from the theme's ink and paper. Unset: the theme's geom color for unmarked point
 the second color of the discrete colour palette for imputed values and bars.}
 
 \item{summary_size}{a positive number. Size of the category-mean markers in
-\code{\link{residual_plot}} and \code{\link{probability_plot}}. Unset: 3.}
+\code{\link{residual_plot}} and \code{\link{probability_plot}}, and of the category estimates in
+\code{\link{simple_plot}} for a nominal focal predictor. Unset: 3.}
 
 \item{summary_shape}{a point shape, as a number or name. Shape of the category-mean
 markers. Unset: a diamond (18) in \code{\link{residual_plot}} and the theme's point shape
-in \code{\link{probability_plot}}. Probability plots with several categories use one shape
+in \code{\link{probability_plot}} and \code{\link{simple_plot}}. Probability plots with several categories use one shape
 per category instead.}
 
 \item{ribbon_alpha}{a number in [0, 1]. Transparency of interval bands. Unset:

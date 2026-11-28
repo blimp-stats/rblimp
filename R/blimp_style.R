@@ -116,10 +116,11 @@ color_override_geom <- function(parent, aes, value, level, n) {
 #'   from the theme's ink and paper. Unset: the theme's geom color for unmarked points and
 #'   the second color of the discrete colour palette for imputed values and bars.
 #' @param summary_size a positive number. Size of the category-mean markers in
-#'   [`residual_plot`] and [`probability_plot`]. Unset: 3.
+#'   [`residual_plot`] and [`probability_plot`], and of the category estimates in
+#'   [`simple_plot`] for a nominal focal predictor. Unset: 3.
 #' @param summary_shape a point shape, as a number or name. Shape of the category-mean
 #'   markers. Unset: a diamond (18) in [`residual_plot`] and the theme's point shape
-#'   in [`probability_plot`]. Probability plots with several categories use one shape
+#'   in [`probability_plot`] and [`simple_plot`]. Probability plots with several categories use one shape
 #'   per category instead.
 #' @param ribbon_alpha a number in \[0, 1\]. Transparency of interval bands. Unset:
 #'   0.2 in [`simple_plot`] and the `se = TRUE` bands of [`residual_plot`]; 0.25 in

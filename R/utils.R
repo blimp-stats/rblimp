@@ -181,16 +181,67 @@ order_by_mod_value <- function(labels) {
 #' @noRd
 resolve_mod_name <- function(name, simple_mods, model) {
     if (tolower(name) %in% tolower(simple_mods)) return(name)
-    nominal_str <- model@syntax$nominal
-    if (is.null(nominal_str) || !length(nominal_str) || !nzchar(nominal_str))
-        return(name)
-    nominal_vars <- strsplit(nominal_str, "[ ;]+")[[1]]
-    nominal_vars <- nominal_vars[nzchar(nominal_vars)]
-    if (!(tolower(name) %in% tolower(nominal_vars))) return(name)
+    if (!(tolower(name) %in% tolower(nominal_var_names(model)))) return(name)
     pattern <- paste0("^", tolower(name), "\\.[0-9]+$")
     matches <- simple_mods[grepl(pattern, tolower(simple_mods))]
     if (length(matches) > 0) return(matches)
     name
+}
+
+#' Names of the variables declared nominal on the model (`model@syntax$nominal`)
+#' @noRd
+nominal_var_names <- function(model) {
+    nominal_str <- model@syntax$nominal
+    if (is.null(nominal_str) || !length(nominal_str) || !nzchar(nominal_str))
+        return(character(0))
+    nominal_vars <- strsplit(nominal_str, "[ ;]+")[[1]]
+    nominal_vars[nzchar(nominal_vars)]
+}
+
+#' The nominal variable whose dummy codes `names` are, or NULL
+#'
+#' Returns the variable name when every element of `names` is a dummy code
+#' (`var.k`) of the same variable declared nominal on the model.
+#' @noRd
+nominal_dummy_base <- function(names, model) {
+    if (!length(names) || !all(grepl("\\.[0-9]+$", names))) return(NULL)
+    base <- unique(tolower(sub("\\.[0-9]+$", "", names)))
+    nominal_vars <- nominal_var_names(model)
+    if (length(base) != 1 || !(base %in% tolower(nominal_vars))) return(NULL)
+    nominal_vars[tolower(nominal_vars) == base][1]
+}
+
+#' Category labels for the dummy codes of a nominal variable
+#'
+#' `codes` names each dummy in `dummies` (lower case) with its category code, in
+#' numeric order. The reference category is the code in the imputed data that has
+#' none of the variable's dummies (`all_dummies`); it is "reference" when the data
+#' cannot tell it.
+#' @noRd
+nominal_categories <- function(dummies, all_dummies, base, model) {
+    k <- sub("^.*\\.", "", dummies)
+    ord <- order(as.numeric(k))
+    codes <- stats::setNames(k[ord], tolower(dummies[ord]))
+    ind <- tolower(names(model@average_imp)) == tolower(base)
+    ref <- if (sum(ind) == 1) {
+        setdiff(as.character(sort(unique(model@average_imp[, ind]))),
+                sub("^.*\\.", "", all_dummies))
+    }
+    list(reference = if (length(ref) == 1) ref else "reference", codes = codes)
+}
+
+#' Category of a nominal variable from the values of its dummy codes
+#'
+#' `dummies` and `vals` are a SIMPLE row's dummy codes and their values; `cats`
+#' comes from `nominal_categories()`. Returns the code of the category whose
+#' dummy is 1, the reference when all are 0, or NULL when the values are not
+#' 0/1 dummy values.
+#' @noRd
+nominal_value <- function(dummies, vals, cats) {
+    v <- suppressWarnings(as.numeric(vals))
+    if (anyNA(v) || !all(v %in% c(0, 1)) || sum(v) > 1) return(NULL)
+    if (sum(v) == 0) return(cats$reference)
+    unname(cats$codes[tolower(dummies[v == 1])])
 }
 
 #' Parse the RHS of a simple_plot / jn_plot formula

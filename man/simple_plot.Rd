@@ -17,7 +17,8 @@ nominal moderators and for SIMPLE statements that include more than one moderato
 
 \item{xvals}{a list of values to evaluate for the focal variable. If empty, they will automatically be determined}
 
-\item{...}{arguments passed to the internal \code{\link[ggplot2:geom_line]{ggplot2::geom_line}} call used to generate the median lines.}
+\item{...}{arguments passed to the internal \code{\link[ggplot2:geom_line]{ggplot2::geom_line}} call used to generate the median lines
+(for a nominal focal predictor, to the \code{\link[ggplot2:geom_linerange]{ggplot2::geom_linerange}} call for the credible intervals).}
 }
 \value{
 a \code{\link[ggplot2:ggplot]{ggplot2::ggplot}} plot
@@ -30,12 +31,22 @@ To change colors use ggplot2's scale system. Both fill and color are used. See
 \code{\link[ggplot2:aes_colour_fill_alpha]{ggplot2::aes_colour_fill_alpha}} for more information about setting a manual set of colors.
 The transparency of the credible bands is set with \code{\link{blimp_style}}.
 
-For nominal moderators, wrap the dummy codes in \code{join(...)} so they are
-treated as a single compound moderator (one set of colored lines instead of
-separate facets):
-\deqn{\code{focal | join(moderator.1, moderator.2)}}
-\code{join()} works for any user-controlled bundling, not just nominal dummies;
-however it is only valid in the first (color/legend) position of the formula.
+For a nominal focal predictor, Blimp reports one conditional effect per dummy
+code. Give the variable's name to plot every category, or one dummy code
+(e.g., \code{focal.2}) to plot that category and the reference:
+\deqn{\code{nominal_focal | moderator}}
+A dummy code is only 0 or 1, so each effect's intercept is the reference
+category and its intercept plus slope is the dummy's category. Each category
+is drawn as the posterior median with its credible interval, and \code{xvals} is
+not used.
+
+For a nominal moderator, give the variable's name: its dummy codes are
+treated as one moderator, labeled by category (e.g., \verb{moderator @ 2}):
+\deqn{\code{focal | nominal_moderator}}
+To bundle dummy codes or other moderators yourself, wrap them in \code{join(...)};
+they are then labeled by their values (e.g., \verb{moderator.2 @ 1, moderator.3 @ 0}):
+\deqn{\code{focal | join(moderator.2, moderator.3)}}
+\code{join()} is only valid in the first (color/legend) position of the formula.
 
 A bare moderator plots every value Blimp emitted for it. To plot only some of
 them, use \code{at()} on its own -- it filters the values and names the moderator
