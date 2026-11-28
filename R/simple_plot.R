@@ -351,12 +351,13 @@ simple_plot <- function(formula, model, ci = 0.95, xvals, ...) {
         } else {
             unname(plot_vals[[color_mod]])
         }
+        # Internal columns start with a dot so a moderator's column never replaces one
         row <- data.frame(
-            b0          = icept[, col],
-            b1          = slope[, col],
-            focal_pred  = p$predictor,
-            combo_label = combo_label,
-            color_label = color_label
+            .b0          = icept[, col],
+            .b1          = slope[, col],
+            .focal_pred  = p$predictor,
+            .combo_label = combo_label,
+            .color_label = color_label
         )
         for (fm in raw_data_mods) row[[fm]] <- raw_vals[fm]
         # Add a synthetic column for any compound bare moderator (so the
@@ -368,7 +369,7 @@ simple_plot <- function(formula, model, ci = 0.95, xvals, ...) {
     }))
 
     # Preserve the order in which the simple statements appear in the data
-    simple_data$mf <- factor(simple_data$combo_label, levels = unique(simple_data$combo_label))
+    simple_data$.mf <- factor(simple_data$.combo_label, levels = unique(simple_data$.combo_label))
 
     # Centering checks
     centered_vars <- if (is.null(model@syntax$center)) character(0) else {
@@ -388,9 +389,9 @@ simple_plot <- function(formula, model, ci = 0.95, xvals, ...) {
     probs <- c(ci_p, 0.5, 1 - ci_p)
 
     # Look up moderator values for each combo label (one representative row per combo)
-    combo_lookup <- simple_data[!duplicated(simple_data$combo_label), ,
+    combo_lookup <- simple_data[!duplicated(simple_data$.combo_label), ,
                                 drop = FALSE]
-    rownames(combo_lookup) <- combo_lookup$combo_label
+    rownames(combo_lookup) <- combo_lookup$.combo_label
 
     # Add the moderator columns of combo label `x` to the plot rows `df`.
     # Each moderator column carries its pre-formatted "name @ value"
@@ -401,9 +402,7 @@ simple_plot <- function(formula, model, ci = 0.95, xvals, ...) {
     # its own "name @ value, name @ value" label.
     add_mod_cols <- function(df, x) {
         ref <- combo_lookup[x, , drop = FALSE]
-        df$m     <- x
-        df$panel <- x
-        df$color <- ref$color_label
+        df$.color <- ref$.color_label
         for (fm in raw_data_mods) df[[fm]] <- paste(fm, '@', ref[[fm]])
         for (bm in plot_mods) {
             if (!is.null(nominal_mods[[bm]])) df[[bm]] <- paste(bm, '@', ref[[bm]])
@@ -422,19 +421,19 @@ simple_plot <- function(formula, model, ci = 0.95, xvals, ...) {
         )
         all_dummies <- focal_preds[grepl(paste0('^', tolower(focal_base), '\\.[0-9]+$'), tolower(focal_preds))]
         cats <- nominal_categories(focal_set, all_dummies, focal_base, model)
-        rib_data <- do.call('rbind', lapply(split(simple_data, simple_data$mf), \(s) {
-            by_dummy <- split(s, factor(s$focal_pred, levels = unique(s$focal_pred)))
-            draws <- c(list(by_dummy[[1]]$b0), lapply(by_dummy, \(d) d$b0 + d$b1))
+        rib_data <- do.call('rbind', lapply(split(simple_data, simple_data$.mf), \(s) {
+            by_dummy <- split(s, factor(s$.focal_pred, levels = unique(s$.focal_pred)))
+            draws <- c(list(by_dummy[[1]]$.b0), lapply(by_dummy, \(d) d$.b0 + d$.b1))
             q <- vapply(draws, quantile, numeric(3), probs = probs)
             df <- data.frame(
-                l       = q[1, ],
-                outcome = q[2, ],
-                h       = q[3, ],
-                focal   = c(cats$reference, cats$codes[tolower(names(by_dummy))])
+                .lower    = q[1, ],
+                .estimate = q[2, ],
+                .upper    = q[3, ],
+                .focal    = c(cats$reference, cats$codes[tolower(names(by_dummy))])
             )
-            add_mod_cols(df, as.character(s$combo_label[1]))
+            add_mod_cols(df, as.character(s$.combo_label[1]))
         }))
-        rib_data$focal <- factor(rib_data$focal, levels = c(cats$reference, cats$codes))
+        rib_data$.focal <- factor(rib_data$.focal, levels = c(cats$reference, cats$codes))
     } else {
         # Handle xvals
         if (missing(xvals)) {
@@ -467,16 +466,16 @@ simple_plot <- function(formula, model, ci = 0.95, xvals, ...) {
         }
 
         pred_score <- \(d) d[1] + d[2] * xvals
-        pred <- lapply(split(simple_data[, c("b0", "b1")], simple_data$mf),
+        pred <- lapply(split(simple_data[, c(".b0", ".b1")], simple_data$.mf),
                        \(x) apply(x, 1, pred_score))
         quan <- lapply(pred, \(x) apply(x, 1, quantile, p = probs))
 
         rib_data <- do.call('rbind', lapply(names(quan), \(x) {
             add_mod_cols(data.frame(
-                l        = quan[[x]][1, ],
-                outcome  = quan[[x]][2, ],
-                h        = quan[[x]][3, ],
-                focal    = xvals
+                .lower    = quan[[x]][1, ],
+                .estimate = quan[[x]][2, ],
+                .upper    = quan[[x]][3, ],
+                .focal    = xvals
             ), x)
         }))
     }
@@ -484,9 +483,10 @@ simple_plot <- function(formula, model, ci = 0.95, xvals, ...) {
     # Order legend / facet panels by the underlying numeric value rather than
     # Blimp's emission order (so "-1 SD", "0", "+1 SD" appear in that order
     # instead of "+1 SD, -1 SD, 0").
-    color_levels <- unique(simple_data$color_label)
+    color_levels <- unique(simple_data$.color_label)
     color_levels <- color_levels[order_by_mod_value(color_levels)]
-    rib_data$moderator <- factor(rib_data$color, levels = color_levels)
+    rib_data$.moderator <- factor(rib_data$.color, levels = color_levels)
+    rib_data$.color <- NULL
 
     for (fm in unique(c(facet_mods, names(extra_constant)))) {
         if (is.null(rib_data[[fm]])) next
@@ -531,7 +531,7 @@ draw_simple <- function(d, ...) {
     # Evaluate `...` now, so the plot does not keep the caller's environment
     list(...)
     # Suppress R CMD check NOTEs about ggplot2 NSE
-    focal <- moderator <- l <- h <- outcome <- NULL
+    .focal <- .moderator <- .lower <- .upper <- .estimate <- NULL
 
     # Auto-facet by any moderators beyond the color one. We always default to
     # `facet_grid` (predictable layout, no automatic wrapping) using the layout:
@@ -553,18 +553,18 @@ draw_simple <- function(d, ...) {
     estimates <- if (isTRUE(d$discrete)) {
         dodge <- ggplot2::position_dodge(width = simple_dodge_width)
         list(
-            ggplot2::geom_linerange(ggplot2::aes(ymin = l, ymax = h), position = dodge, ...),
-            summary_points(ggplot2::geom_point(ggplot2::aes(y = outcome), position = dodge))
+            ggplot2::geom_linerange(ggplot2::aes(ymin = .lower, ymax = .upper), position = dodge, ...),
+            summary_points(ggplot2::geom_point(ggplot2::aes(y = .estimate), position = dodge))
         )
     } else {
         list(
-            themed(ggplot2::geom_ribbon(ggplot2::aes(ymin = l, ymax = h), color = NA), alpha = list(ribbon.alpha = 0.2)),
-            ggplot2::geom_line(ggplot2::aes(y = outcome), ...)
+            themed(ggplot2::geom_ribbon(ggplot2::aes(ymin = .lower, ymax = .upper), color = NA), alpha = list(ribbon.alpha = 0.2)),
+            ggplot2::geom_line(ggplot2::aes(y = .estimate), ...)
         )
     }
 
     ## Make Conditional Effects Plot
-    ggplot2::ggplot(d$data, ggplot2::aes(focal, color = moderator, fill = moderator)) + list(
+    ggplot2::ggplot(d$data, ggplot2::aes(.focal, color = .moderator, fill = .moderator)) + list(
         estimates,
         ggplot2::labs(
             title    = if (isTRUE(d$discrete)) 'Plot of Conditional Means' else 'Plot of Conditional Regressions',
