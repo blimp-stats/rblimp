@@ -49,6 +49,93 @@ setClass("blimp_obj", slots = list(
     syntax = "blimp_syntax", output = "blimp_out"
 ))
 
+#' S4 class for a Blimp model that did not run
+#'
+#' @description
+#' Returned by [`rblimp()`] in place of a [`blimp_obj`] when Blimp reports an error or stops
+#' before writing its results. It holds what is needed to see what went wrong: Blimp's printed
+#' output and the syntax it was given. Printing the object shows Blimp's error.
+#'
+#' @details
+#' Use `inherits(x, "blimp_failed")` to test if a model did not run. [`output()`] returns
+#' Blimp's full output and the `syntax` slot holds the input. A `blimp_failed` object has no
+#' results, so functions that need a fitted model stop with an error.
+#'
+#' @name blimp_failed
+#' @aliases blimp_failed-class
+#'
+#' @slot call The function call that created the object
+#' @slot syntax The blimp_syntax object used to run the model
+#' @slot output The blimp_out object containing raw output text, including Blimp's error
+#' @slot error Character vector with the lines of Blimp's error message. Empty if Blimp
+#'   stopped without reporting one
+#' @slot exitcode The exit code returned by Blimp
+#'
+#' @seealso [`rblimp()`]
+#' @export
+setClass("blimp_failed", slots = list(
+    call = "language", syntax = "blimp_syntax", output = "blimp_out",
+    error = "character", exitcode = "numeric"
+))
+
+#' Internal function to describe why Blimp did not finish a model
+#' Blimp's error message as one line, or a statement that none was reported.
+#' @noRd
+blimp_failed_reason <- function(error, exitcode) {
+    if (length(error) > 0) return(paste(trimws(sub("^ERROR:", "", error)), collapse = " "))
+    if (isTRUE(exitcode == 1)) return("Blimp exited with an error, but its message was not captured.")
+    paste0("Blimp stopped before finishing and reported no error (exit status ", exitcode, ").")
+}
+
+#' Internal function to create a `blimp_failed` and warn with Blimp's error
+#' @noRd
+blimp_failure <- function(call, syntax, output) {
+    exitcode <- suppressWarnings(as.numeric(attr(output, "exitcode")))
+    if (length(exitcode) != 1) exitcode <- NA_real_
+    error <- blimp_error_block(output)
+    reason <- blimp_failed_reason(error, exitcode)
+    cli::cli_warn(c(
+        if (length(error) > 0) "Blimp reported an error, so the model was not fitted." else "Blimp did not fit the model.",
+        "x" = "{reason}",
+        "i" = "The returned object holds Blimp's output and the syntax. Print it to see them."
+    ), class = "blimp_failed_warning", call = NULL)
+    new("blimp_failed", call = call, syntax = syntax, output = output, error = error, exitcode = exitcode)
+}
+
+#' Show method for blimp_failed
+#' @param object A `blimp_failed` object
+#' @return No return value, called for the side effect of printing Blimp's
+#'   error to the console.
+#' @export
+setMethod(
+    "show", "blimp_failed",
+    function(object) {
+        cli::cli_h1("Blimp did not fit this model")
+        if (length(object@error) > 0) {
+            cat(object@error, sep = "\n")
+        } else {
+            cat(blimp_failed_reason(object@error, object@exitcode), "\n")
+        }
+        cat("\n")
+        cli::cli_alert_info("Use {.code output()} on this object to see Blimp's full output.")
+        cli::cli_alert_info("Use the {.code @syntax} slot to see the input given to Blimp.")
+    }
+)
+
+#' Summary method for blimp_failed
+#' @param object A `blimp_failed` object
+#' @param ... Additional arguments (unused)
+#' @return The `blimp_failed` object (invisibly). Called for the side effect of
+#'   printing Blimp's error to the console.
+#' @export
+setMethod(
+    "summary", "blimp_failed",
+    function(object, ...) {
+        show(object)
+        invisible(object)
+    }
+)
+
 #' Convert blimp_obj to data.frame
 #' @param x A `blimp_obj` object
 #' @param row.names NULL or a character vector giving row names
@@ -434,8 +521,13 @@ setMethod(
 )
 
 #' Internal validate `blimp_obj`
+#' Stops when given a `blimp_failed`, because a model Blimp did not finish has no results.
 #' @noRd
 is_blimp_obj <- function(x) {
+    if (inherits(x, 'blimp_failed')) throw_error(c(
+        "Blimp did not finish this model, so it has no results.",
+        "i" = "Print the object to see Blimp's error."
+    ))
     inherits(x, 'blimp_obj')
 }
 
@@ -448,12 +540,14 @@ is_blimp_out <- function(x) {
 #' Extract output from blimp_obj
 #'
 #' @description
-#' Extracts the raw Blimp output text from a blimp_obj.
+#' Extracts the raw Blimp output text from a blimp_obj. For a model that did not
+#' run ([`blimp_failed`]) the output includes Blimp's error.
 #'
-#' @param object A `blimp_obj` object
+#' @param object A `blimp_obj` or `blimp_failed` object
 #' @return A `blimp_out` object containing the raw Blimp output text
 #' @export
 output <- function(object) {
+    if (inherits(object, "blimp_failed")) return(object@output)
     if (!is_blimp_obj(object)) throw_error(
         "Object is not a {.cls blimp_obj}."
     )
@@ -781,6 +875,12 @@ as.mitml <- function(object) {
             split(x, f, drop = drop) <- value
             x
         }
+        # Stop if Blimp did not finish a group
+        failed <- names(object)[vapply(object, inherits, logical(1), what = "blimp_failed")]
+        if (length(failed) > 0) throw_error(c(
+            "Blimp did not finish the model for {cli::qty(length(failed))}group{?s} {.val {failed}}.",
+            "i" = "Print {cli::qty(length(failed))}{?that element/those elements} of the object to see Blimp's error."
+        ))
         # Run on each imputation
         o <- lapply(seq_len(attr(object, "nimps")), \(i) {
             lapply(object, \(x) x@imputations[[i]]) |> un_split(attr(object, "group"))

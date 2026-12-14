@@ -7,7 +7,7 @@
 #' `'iteration'` or logical `TRUE` is only iteration history, `'none'` or logical `FALSE`
 #' suppresses all output to console, and `'all'` prints all output to console.
 #' @param nopowershell Windows only. Uses cmd.exe with some limited functions (instead of powershell).
-#' @returns a `blimp_out` object
+#' @returns a `blimp_out` object. If Blimp reports an error, its error message is included in the output.
 #' @details
 #' If the installed version of Blimp supports it, Blimp also writes `influence.csv` (leverage,
 #' Cook's distance, and residual variance) into the folder containing `file`.
@@ -69,14 +69,26 @@ rblimp_source <- function(
     )
 
     # Run command
+    # With `--output` Blimp prints an ERROR block to the console only, so the console text is kept too
+    console <- character(0)
     if (.Platform$OS.type == "unix") {
-        if (output == "all") {
-            exitcode <- system(paste0(cmd, "| tee ", file.path(folder, "output.blimp-out")))
+        # Blimp's exit code is written to a file, because a pipe returns the exit code of `tee`
+        # and a captured run does not report a crash. The file is missing if the run was cut short.
+        exit_file <- tempfile("blimp_exit")
+        console_file <- tempfile("blimp_console")
+        on.exit(unlink(c(exit_file, console_file)), add = TRUE)
+        run <- if (output == "all") cmd else paste(cmd, "--output", file.path(folder, "output.blimp-out"))
+        run <- paste0("{ ", run, "; echo $? > ", shQuote(exit_file), "; }")
+        if (output == "none") {
+            console <- system(run, intern = TRUE)
         } else {
-            exitcode <- system(paste(cmd, "--output", file.path(folder, "output.blimp-out")),
-                               ignore.stdout = output == "none"
-            )
+            tee_file <- if (output == "all") file.path(folder, "output.blimp-out") else console_file
+            system(paste(run, "| tee", shQuote(tee_file)))
+            if (output != "all") console <- readLines(tee_file)
         }
+        exitcode <- if (file.exists(exit_file)) {
+            suppressWarnings(as.integer(readLines(exit_file, warn = FALSE))[1])
+        } else NA_integer_
         result <- readLines(file.path(folder, "output.blimp-out"))
     } else {
         if (nopowershell) {
@@ -86,17 +98,21 @@ rblimp_source <- function(
                 exitcode <- system(paste0('powershell -command \" & ', cmd, " | tee '", file.path(folder, "output.blimp-out"), '\'\"'))
                 result <- readLines(file.path(folder, "output.blimp-out"), skipNul = TRUE)[-1] # Remove NULL
                 result <- result[c(1, seq(0, length(result), 2))]
-            } else {
-                exitcode <- shell(paste(cmd, "--output", file.path(folder, "output.blimp-out")),
-                                  ignore.stdout = output == "none"
+            } else if (output == "none") {
+                console <- suppressWarnings(
+                    shell(paste(cmd, "--output", file.path(folder, "output.blimp-out")), intern = TRUE)
                 )
+                if (!is.null(attr(console, "status"))) exitcode <- attr(console, "status")
+                result <- readLines(file.path(folder, "output.blimp-out"))
+            } else {
+                exitcode <- shell(paste(cmd, "--output", file.path(folder, "output.blimp-out")))
                 result <- readLines(file.path(folder, "output.blimp-out"))
             }
         }
     }
-    # Remove variable order
+    # Remove variable order (a run without one keeps everything but its trailing blank lines)
     sel <- which(result == "VARIABLE ORDER IN IMPUTED DATA:")
-    if (length(sel) == 0) sel <- length(result)
+    if (length(sel) == 0) sel <- max(which(nzchar(result)), 0) + 2
 
     # Add space on warning message because of Rstudio
     sel_warn <- which(result == "WARNING MESSAGES:")
@@ -104,12 +120,33 @@ rblimp_source <- function(
         result[sel_warn] = " WARNING MESSAGES:"
     }
 
+    # Keep output and add Blimp's ERROR block when it only went to the console
+    result <- result[seq_len(sel - 2)]
+    if (length(blimp_error_block(result)) == 0) {
+        # Console text may not be in the session's encoding
+        error <- blimp_error_block(iconv(console, to = "UTF-8", sub = "byte"))
+        if (length(error) > 0) result <- c(result, if (!identical(result[length(result)], "")) "", error)
+    }
+
     # Return output
     return(
         structure(
-            result[seq_len(sel - 2)],
+            result,
             class = "blimp_out",
             exitcode = exitcode
         )
     )
+}
+
+#' Internal function to extract Blimp's error message from its output
+#' The block is the line starting with `ERROR:` and the indented lines that continue it.
+#' Returns `character(0)` when Blimp did not report an error.
+#' @noRd
+blimp_error_block <- function(x) {
+    x <- as.character(x)
+    strt <- which(startsWith(x, "ERROR:"))
+    if (length(strt) == 0) return(character(0))
+    stop <- strt[1]
+    while (stop < length(x) && grepl("^\\s+\\S", x[stop + 1])) stop <- stop + 1
+    x[strt[1]:stop]
 }

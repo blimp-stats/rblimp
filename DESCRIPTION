@@ -32,4 +32,4 @@ Suggests:
 Roxygen: list(markdown = TRUE)
 URL: https://github.com/blimp-stats/rblimp
 BugReports: https://github.com/blimp-stats/rblimp/issues
-Config/roxygen2/version: 8.0.0
+Config/roxygen2/version: 8.1.1

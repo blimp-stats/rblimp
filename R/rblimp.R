@@ -74,7 +74,24 @@
 #' - [`SIMULATE()`] for creating simulated data to fit within [`rblimp()`]
 #' - [`rblimp_sim()`] for generating simulated datasets
 #'
-#' @returns [`blimp_obj`]
+#' @section When Blimp reports an error:
+#' If Blimp reports an error, or stops before writing its results, `rblimp` and `rblimp_fcs` do not stop.
+#' They give a warning that quotes Blimp's error and return a [`blimp_failed`] object in place of a
+#' [`blimp_obj`]. This happens for every choice of `print_output`, so the error can be read even when
+#' the output was not printed. On Windows the warning quotes Blimp's error only when the output is not
+#' printed (`print_output = FALSE`); otherwise the error is shown in the console as Blimp runs.
+#'
+#' The [`blimp_failed`] object holds Blimp's output and the generated syntax. Printing
+#' or summarizing it shows Blimp's error, [`output()`] returns the full output, and the `syntax` slot
+#' holds the input. It has no results, so the plotting functions and [`as.mitml()`] stop with an error.
+#'
+#' Code that runs many models, such as a simulation, should test each result with
+#' `inherits(x, "blimp_failed")` before using it. The warning has the class `blimp_failed_warning`,
+#' so it can also be caught with [`tryCatch`] or [`withCallingHandlers`].
+#'
+#' @returns A [`blimp_obj`] with the results of the model. If Blimp reports an error or stops before
+#' writing its results, a [`blimp_failed`] object with Blimp's output and the syntax,
+#' returned with a warning. `rblimp_syntax` returns a `blimp_syntax` object.
 #' @importFrom graphics abline axis dotchart hist lines points
 #' @importFrom methods new show
 #' @importFrom stats coef median model.matrix ppoints pt qnorm quantile resid sd start terms vcov setNames
@@ -311,11 +328,13 @@ rblimp <- function(model,
     )
     exitcode <- attr(result, "exitcode")
 
-    # Check exit code
-    if (length(exitcode) == 1) {
-        if (exitcode == "1") {
-            throw_error("Blimp had an error. Check output.")
-        }
+    # Blimp did not fit the model if it reported an error or stopped before writing its results
+    has_results <- all(file.exists(
+        file.path(tmpfolder, "plots", "labels.dat"),
+        file.path(tmpfolder, c("estimates.csv", "iter.csv"))
+    ))
+    if (isTRUE(exitcode == 1) || !has_results) {
+        return(blimp_failure(match.call(), imp_file, result))
     }
 
     # Read parameter labels

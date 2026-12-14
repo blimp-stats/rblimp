@@ -7,11 +7,12 @@
 output(object)
 }
 \arguments{
-\item{object}{A \code{blimp_obj} object}
+\item{object}{A \code{blimp_obj} or \code{blimp_failed} object}
 }
 \value{
 A \code{blimp_out} object containing the raw Blimp output text
 }
 \description{
-Extracts the raw Blimp output text from a blimp_obj.
+Extracts the raw Blimp output text from a blimp_obj. For a model that did not
+run (\code{\link{blimp_failed}}) the output includes Blimp's error.
 }

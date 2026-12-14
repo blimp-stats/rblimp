@@ -166,7 +166,9 @@ suppresses all output to console, and \code{'all'} prints all output to console.
 \item{save}{Specify SAVE command for blimp syntax}
 }
 \value{
-\code{\link{blimp_obj}}
+A \code{\link{blimp_obj}} with the results of the model. If Blimp reports an error or stops before
+writing its results, a \code{\link{blimp_failed}} object with Blimp's output and the syntax,
+returned with a warning. \code{rblimp_syntax} returns a \code{blimp_syntax} object.
 }
 \description{
 \code{rblimp} will generate the input, run the script, and load most the saved data into an R object. \code{rblimp_fcs}
@@ -198,6 +200,23 @@ within cluster we can specify: \code{cwc ~ x1 + x2}.
 Running \code{rblimp} will also check if blimp is up to date.
 See details in \code{\link{rblimp_source}} for more information.
 }
+\section{When Blimp reports an error}{
+
+If Blimp reports an error, or stops before writing its results, \code{rblimp} and \code{rblimp_fcs} do not stop.
+They give a warning that quotes Blimp's error and return a \code{\link{blimp_failed}} object in place of a
+\code{\link{blimp_obj}}. This happens for every choice of \code{print_output}, so the error can be read even when
+the output was not printed. On Windows the warning quotes Blimp's error only when the output is not
+printed (\code{print_output = FALSE}); otherwise the error is shown in the console as Blimp runs.
+
+The \code{\link{blimp_failed}} object holds Blimp's output and the generated syntax. Printing
+or summarizing it shows Blimp's error, \code{\link[=output]{output()}} returns the full output, and the \code{syntax} slot
+holds the input. It has no results, so the plotting functions and \code{\link[=as.mitml]{as.mitml()}} stop with an error.
+
+Code that runs many models, such as a simulation, should test each result with
+\code{inherits(x, "blimp_failed")} before using it. The warning has the class \code{blimp_failed_warning},
+so it can also be caught with \code{\link{tryCatch}} or \code{\link{withCallingHandlers}}.
+}
+
 \examples{
 \dontshow{if (has_blimp()) withAutoprint(\{ # examplesIf}
 # Generate Data with `rblimp_sim`

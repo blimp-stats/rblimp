@@ -134,15 +134,12 @@ rblimp_sim <- function(
         nopowershell = nopowershell
     )
 
-    # Check exit code
+    # Stop with Blimp's error if it reported one or stopped before writing the data
     exitcode <- attr(result, "exitcode")
-    if (length(exitcode) == 1 && exitcode == "1") {
-        # Capture syntax and output for error message
-        syntax_text <- as.character(sim_syntax_obj)
-        output_text <- paste(result, collapse = "\n")
-
+    if (isTRUE(exitcode == 1) || !file.exists(file.path(tmpfolder, "generated_data.csv"))) {
+        reason <- blimp_failed_reason(blimp_error_block(result), exitcode)
         if (cleanup) unlink(tmpfolder, recursive = TRUE)
-        throw_error("Blimp simulation failed.")
+        throw_error(c("Blimp simulation failed.", "x" = "{reason}"))
     }
 
     # Read simulated data

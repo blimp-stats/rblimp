@@ -12,7 +12,9 @@ by_group(expr, group)
 \item{group}{a character vector or index pointing to grouping variable in data set}
 }
 \value{
-a list of all blimp runs by group with class of \code{blimp_bygroup}
+a list of all blimp runs by group with class of \code{blimp_bygroup}. If Blimp reports an
+error for a group, the other groups are still run, the element for that group is a \code{\link{blimp_failed}}
+object, and a warning names the groups that did not run.
 }
 \description{
 \code{rblimp} will generate the input, run the script, and load most the saved data into an R object. \code{rblimp_fcs}
