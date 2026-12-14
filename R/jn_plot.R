@@ -424,7 +424,7 @@ jn_plot <- function(formula, model, ci = 0.95, ...) {
     pre_is_cent <- if (is_param) FALSE else var_is_cent(pre)
     mod_is_cent <- var_is_cent(mod)
 
-    # Moderator range from average_imp; fall back to a default range when
+    # Moderator range from the imputed data; fall back to a default range when
     # the imputed CSV has no usable column names (e.g. SIMULATE + nominal).
     ind <- (model@average_imp |> names() |> tolower()) == tolower(mod)
     if (sum(ind) != 1) {
@@ -439,8 +439,10 @@ jn_plot <- function(formula, model, ci = 0.95, ...) {
         mu <- 0
         m_range <- c(-3, 3)
     } else {
-        mod_data <- model@average_imp[, ind]
-        mu <- if (mod_is_cent) mean(mod_data) else 0.0
+        # A group-mean centered moderator is already a deviation (from its cluster mean)
+        mod_dev  <- group_centered_values(model, mod)
+        mod_data <- if (is.null(mod_dev)) imputed_values(model, names(model@average_imp)[ind]) else mod_dev
+        mu <- if (mod_is_cent && is.null(mod_dev)) mean(mod_data) else 0.0
         m_range <- unname(quantile(mod_data - mu, probs = c(0.01, 0.99),
                                    na.rm = TRUE))
     }

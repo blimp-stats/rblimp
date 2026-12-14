@@ -973,3 +973,126 @@ center_vars <- function(model, type = c("grandmean", "groupmean")) {
     }
     unique(out)
 }
+
+#' Internal function to select one row per unit of the level a variable is measured at
+#' A variable that is constant within a cluster identifier (a level-2 or level-3
+#' variable) counts once per cluster, as Blimp counts it; any other variable counts
+#' once per row. `values` is a column of the average imputation.
+#' @noRd
+variable_rows <- function(model, values) {
+    rows <- rep(TRUE, length(values))
+    for (id in unname(diag_clusterids(model))) {
+        cluster <- model@average_imp[[id]]
+        lowest <- stats::ave(values, cluster, FUN = min)
+        highest <- stats::ave(values, cluster, FUN = max)
+        if (is.null(cluster) || !isTRUE(all(lowest == highest))) break
+        rows <- !duplicated(cluster)
+    }
+    rows
+}
+
+#' Internal function to spread each case around its average over the imputations
+#' An average over imputations varies less than the imputations do. That variation
+#' is put back from the variance of the imputations: each case becomes 25 equally
+#' likely values around its average (normal scores with unit variance).
+#' @noRd
+spread_values <- function(average, variance) {
+    if (length(variance) != length(average) || anyNA(variance)) return(average)
+    z <- stats::qnorm(stats::ppoints(25))
+    z <- z / sqrt(mean(z^2))
+    rep(average, each = length(z)) + rep(sqrt(variance), each = length(z)) * z
+}
+
+#' Internal function to obtain a variable's values over the imputations
+#' The values of `column` stacked over the saved imputations, which is the
+#' distribution Blimp's SIMPLE command takes its SD and quantile values from. When only
+#' the average imputation is saved, a continuous variable is rebuilt from it and the
+#' variance of the imputations ([spread_values()]); an ordinal, nominal, or count
+#' variable is left as its average. A higher-level variable counts once per cluster.
+#' @noRd
+imputed_values <- function(model, column) {
+    average <- model@average_imp[[column]]
+    rows <- variable_rows(model, average)
+    if (length(model@imputations) && is.numeric(model@imputations[[1]][[column]])) {
+        return(unlist(lapply(model@imputations, \(d) d[[column]][rows]), use.names = FALSE))
+    }
+    discrete <- tolower(column) %in% tolower(diag_discrete_vars(model, c("ordinal", "nominal", "count")))
+    if (discrete || !methods::.hasSlot(model, "variance_imp")) return(average[rows])
+    spread_values(average[rows], model@variance_imp[[column]][rows])
+}
+
+#' Internal function for the expected value of an ordinal variable given its latent mean
+#' Blimp centers a group-mean centered ordinal variable at this value, not at the
+#' latent cluster mean it saves: `E(x | mean) = c[K] - sum((c[k + 1] - c[k]) *
+#' pnorm((tau[k] - mean) / sigma))`, with the category values `c`, the thresholds `tau`
+#' (their estimates), and the level-1 residual SD `sigma`. Returns `NULL` when the
+#' thresholds do not match the categories (thresholds that differ by group, say).
+#' @noRd
+ordinal_mean_link <- function(model, x) {
+    estimate <- model@estimates[, "Estimate"]
+    values <- sort(unique(model@average_imp[[x]]))
+    tau <- unname(estimate[paste(x, "Threshold", seq_len(length(values) - 1))])
+    if (length(values) < 2 || anyNA(tau)) return(NULL)
+    if (sum(startsWith(names(estimate), paste0(x, " Threshold "))) != length(tau)) return(NULL)
+    sigma <- sqrt(unname(estimate[paste(x, "level-1 residual variance")]))
+    if (is.na(sigma)) sigma <- 1
+    \(mean) {
+        out <- rep(values[length(values)], length(mean))
+        for (k in seq_along(tau)) out <- out - (values[k + 1] - values[k]) * stats::pnorm((tau[k] - mean) / sigma)
+        out
+    }
+}
+
+#' Internal function to obtain a group-mean centered variable as the model uses it
+#' Returns the variable's deviations from its cluster mean, the scale on which Blimp's
+#' SIMPLE command takes its SD, quantile, and typed values (0 is the cluster mean), or
+#' `NULL` when `name` is not a group-mean centered variable this can be done for
+#' (a nominal variable, or an ordinal one above level 1).
+#'
+#' The cluster mean is the latent mean Blimp saves (`x.mean[cluster]`, the lowest level
+#' that has one), put on the variable's own scale for an ordinal variable
+#' ([ordinal_mean_link()]), or the observed mean for a variable Blimp treats as fixed.
+#' The deviations are taken within each saved imputation and stacked. When only the
+#' average imputation is saved, a continuous variable's deviations are rebuilt with
+#' [spread_values()], from the variance of each case's deviation across imputations:
+#' `var(mean)` for an observed value and `var(x) - var(mean)` for an imputed one, so
+#' `|var(x) - var(mean)|`.
+#' @noRd
+group_centered_values <- function(model, name) {
+    if (!tolower(name) %in% tolower(center_vars(model, "groupmean"))) return(NULL)
+    ids <- unname(diag_clusterids(model))
+    average <- model@average_imp
+    cols <- names(average)
+    x <- cols[tolower(cols) == tolower(name)]
+    if (length(x) != 1 || !is.numeric(average[[x]]) || !length(ids) || !all(ids %in% cols)) return(NULL)
+    if (x %in% diag_discrete_vars(model, "nominal")) return(NULL)
+    ordinal <- x %in% diag_discrete_vars(model, "ordinal")
+    link <- if (ordinal) ordinal_mean_link(model, x) else identity
+    if (is.null(link)) return(NULL)
+
+    # The level the variable is centered at, and its cluster mean in a data set
+    fixed <- tolower(x) %in% tolower(info_names(info_lines(model), "Fixed variables"))
+    mean_cols <- paste0(x, ".mean[", ids, "]")
+    cluster_mean <- function(d, level) {
+        if (fixed) stats::ave(d[[x]], d[[ids[level]]]) else link(d[[mean_cols[level]]])
+    }
+    has_mean <- if (fixed) {
+        vapply(seq_along(ids), \(level) any(average[[x]] != cluster_mean(average, level)), logical(1))
+    } else mean_cols %in% cols
+    if (!any(has_mean)) {
+        cli::cli_alert_warning(c(
+            "The latent cluster mean of {.field {name}} was not saved, ",
+            "so it is placed by its deviations from the grand mean."
+        ))
+        return(NULL)
+    }
+    level <- which(has_mean)[1]
+    if (ordinal && !fixed && level != 1) return(NULL)
+    rows <- variable_rows(model, average[[x]])
+
+    stacked <- !fixed && length(model@imputations) > 0 && is.numeric(model@imputations[[1]][[x]])
+    data <- if (stacked) model@imputations else list(average)
+    deviation <- unlist(lapply(data, \(d) (d[[x]] - cluster_mean(d, level))[rows]), use.names = FALSE)
+    if (fixed || stacked || ordinal || !methods::.hasSlot(model, "variance_imp")) return(deviation)
+    spread_values(deviation, abs(model@variance_imp[[x]] - model@variance_imp[[mean_cols[level]]])[rows])
+}

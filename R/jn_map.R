@@ -182,12 +182,15 @@ jn_map <- function(formula, model, ci = 0.95, n_grid = 100, ...) {
             ind <- (tolower(names(model@average_imp))) == tolower(paste0(m, ".latent"))
         }
         if (sum(ind) != 1) return(NULL)
-        model@average_imp[, ind]
+        imputed_values(model, names(model@average_imp)[ind])
     }
-    m1_data <- fetch_mod(mod1)
-    m2_data <- fetch_mod(mod2)
-    m1_mu <- if (m1_is_cent && !is.null(m1_data)) mean(m1_data) else 0
-    m2_mu <- if (m2_is_cent && !is.null(m2_data)) mean(m2_data) else 0
+    # A group-mean centered moderator is already a deviation (from its cluster mean)
+    m1_dev <- group_centered_values(model, mod1)
+    m2_dev <- group_centered_values(model, mod2)
+    m1_data <- if (is.null(m1_dev)) fetch_mod(mod1) else m1_dev
+    m2_data <- if (is.null(m2_dev)) fetch_mod(mod2) else m2_dev
+    m1_mu <- if (m1_is_cent && is.null(m1_dev) && !is.null(m1_data)) mean(m1_data) else 0
+    m2_mu <- if (m2_is_cent && is.null(m2_dev) && !is.null(m2_data)) mean(m2_data) else 0
 
     label_to_num <- function(label, data, mu) {
         v <- mod_label_to_numeric(label, data, model@iterations, mu)

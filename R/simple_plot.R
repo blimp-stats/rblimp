@@ -450,8 +450,11 @@ simple_plot <- function(formula, model, ci = 0.95, xvals, ...) {
                 ))
                 xvals <- seq(-3, 3, length.out = 100)
             } else {
-                mu <- if (pre_is_cent) mean(model@average_imp[, ind]) else 0.0
-                l  <- unname(quantile(model@average_imp[, ind] - mu,
+                # A group-mean centered focal is already a deviation (from its cluster mean)
+                pre_dev  <- group_centered_values(model, pre)
+                pre_data <- if (is.null(pre_dev)) model@average_imp[, ind] else pre_dev
+                mu <- if (pre_is_cent && is.null(pre_dev)) mean(pre_data) else 0.0
+                l  <- unname(quantile(pre_data - mu,
                                       probs = c(0.01, 0.99), na.rm = TRUE))
                 # Round outward to a "nice" step (sized to the data magnitude)
                 # so the axis lands on tidy endpoints without overshooting.
