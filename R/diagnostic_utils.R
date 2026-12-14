@@ -23,9 +23,10 @@
 #
 # Model information comes from Blimp, never from re-parsing the MODEL syntax:
 # outcomes and model-implied quantities from the imputation columns, and each
-# outcome's terms from the `<outcome> ~ <term>` rows of `@estimates`. The syntax
-# is read only for declared variable types, `clusterid`, the clusterid LATENT
-# line, and group-mean centering.
+# outcome's terms from the `<outcome> ~ <term>` rows of `@estimates`. Variable
+# types, cluster identifiers, level-2 latents, and centering come from the
+# information header of Blimp's output (see `info_lines()`). The syntax is read only
+# for the declared type of a variable Blimp's output gives no type for.
 #
 # Blimp's naming of saved columns:
 #   level-1  <dv>.residual  <dv>.predicted  <dv>.probability  <dv>.<k>.probability
@@ -99,77 +100,113 @@ check_variable_arg <- function(variable, plural) {
     invisible(variable)
 }
 
-# Syntax information ==========================================================
+# Model information ===========================================================
 
-#' Internal function to obtain declared ORDINAL, NOMINAL, or COUNT variables
-#' Expands ranges such as `dep1:dep7`. The binary indicators a DROPOUT command creates
-#' (the names left of `=`, as in `m = y (missing)`) count as ordinal. The TIMEID variable
-#' counts as discrete: its occasions are categories, however many there are.
+#' Internal function to obtain the ordinal, nominal, count, or time variables
+#' Predictor types, nominal variables, and the time identifier are those Blimp lists
+#' in its information header. Blimp does not list an outcome's type there, so an
+#' ordinal outcome (a DROPOUT indicator included) is one with threshold parameters or
+#' saved category probabilities (`<dv>.<k>.probability`; a logit outcome has no
+#' thresholds) and a count outcome is one with a dispersion parameter. A category code
+#' that is not a whole number is saved with six decimals. Blimp gives no type for a
+#' predictor it treats as fixed or for a variable outside the model; only for those is
+#' the declared type taken from the syntax ([diag_declared_vars()]).
 #' @noRd
 diag_discrete_vars <- function(model, types = c("ordinal", "nominal", "count", "timeid")) {
-    sx <- model@syntax
-    pieces <- unlist(lapply(types, \(t) if (t %in% names(sx)) as.character(sx[[t]])), use.names = FALSE)
-    if ("ordinal" %in% types && "dropout" %in% names(sx)) {
-        cmds <- unlist(strsplit(paste(as.character(sx$dropout), collapse = ";"), "[;\n]"), use.names = FALSE)
-        cmds <- cmds[grepl("=", cmds, fixed = TRUE)]
-        pieces <- c(pieces, sub("=.*$", "", cmds))
+    lines <- info_lines(model)
+    cols <- names(model@average_imp)
+    nominal <- names(info_nominal(lines))
+    typed <- paste(c("Complete", "Incomplete"), rep(c("continuous", "ordinal", "nominal"), each = 2))
+    untyped <- setdiff(cols, c(nominal, unlist(lapply(typed, \(label) info_names(lines, label)))))
+    out <- character(0)
+    if ("ordinal" %in% types) {
+        has_probabilities <- vapply(cols, \(v) {
+            k <- cols[startsWith(cols, paste0(v, ".")) & endsWith(cols, ".probability")]
+            k <- substring(k, nchar(v) + 2, nchar(k) - nchar(".probability"))
+            any(grepl("^-?[0-9]+(\\.[0-9]{6})?$", k))
+        }, logical(1))
+        has_thresholds <- vapply(cols, \(v) any(startsWith(rownames(model@estimates), paste0(v, " Threshold "))), logical(1))
+        out <- c(
+            out, info_names(lines, "Complete ordinal"), info_names(lines, "Incomplete ordinal"),
+            setdiff(cols[has_probabilities | has_thresholds], nominal),
+            diag_declared_vars(model, "ordinal", untyped)
+        )
     }
-    pieces <- pieces[!is.na(pieces)]
-    if (!length(pieces)) return(character(0))
-    toks <- unlist(strsplit(gsub("[;,]", " ", paste(pieces, collapse = " ")), "\\s+"), use.names = FALSE)
-    toks <- toks[nzchar(toks)]
-    expand_range <- function(tok) {
-        m <- regmatches(tok, regexec("^([A-Za-z._]+)([0-9]+):\\1([0-9]+)$", tok))[[1]]
-        if (length(m) != 4L) return(tok)
-        paste0(m[2], seq.int(as.integer(m[3]), as.integer(m[4])))
+    if ("nominal" %in% types) out <- c(out, nominal, diag_declared_vars(model, "nominal", untyped))
+    if ("count" %in% types) {
+        out <- c(
+            out, cols[paste(cols, "Variance Dispersion Parameter") %in% rownames(model@estimates)],
+            diag_declared_vars(model, "count", untyped)
+        )
     }
-    unique(unlist(lapply(toks, expand_range), use.names = FALSE))
+    if ("timeid" %in% types) out <- c(out, info_names(lines, "Time identifier"))
+    unique(out)
 }
 
-#' Internal function to obtain the cluster identifier(s) from the syntax
+#' Internal function to obtain which of `among` are named in a type command of the syntax
+#' The fallback for variables whose type Blimp's output does not give. It only looks
+#' the names in `among` up in the `command` text (`"ordinal"`, `"nominal"`, `"count"`),
+#' ignoring case as Blimp does, so it can never return a name that is not in `among`.
+#' Ranges are expanded with [expand_range()].
+#' @noRd
+diag_declared_vars <- function(model, command, among) {
+    text <- unlist(strsplit(paste(as.character(model@syntax[[command]]), collapse = "\n"), "\n", fixed = TRUE))
+    named <- unlist(strsplit(paste(sub("#.*$", "", text), collapse = " "), "[[:space:];,()|]+"))
+    named <- unlist(lapply(named[nzchar(named)], expand_range))
+    among[tolower(among) %in% tolower(named)]
+}
+
+#' Internal function to expand a `first:last` range of variable names as Blimp does
+#' Blimp steps the right-most number that differs between the two names
+#' (`dep1:dep7`, `t1x1:t1x3`, `phq9_1:phq9_7`, `x1a:x4a`); the text before and after
+#' that number must be the same in both. Anything else is returned unchanged.
+#' @noRd
+expand_range <- function(name) {
+    ends <- strsplit(name, ":", fixed = TRUE)[[1]]
+    if (length(ends) != 2 || !all(nzchar(ends))) return(name)
+    runs <- gregexpr("[0-9]+", ends)
+    numbers <- lapply(regmatches(ends, runs), as.numeric)
+    if (!length(numbers[[1]]) || length(numbers[[1]]) != length(numbers[[2]])) return(name)
+    differ <- which(numbers[[1]] != numbers[[2]])
+    if (!length(differ)) return(name)
+    k <- max(differ)
+    start <- vapply(runs, \(r) r[k], integer(1))
+    width <- vapply(runs, \(r) attr(r, "match.length")[k], integer(1))
+    prefix <- substring(ends, 1, start - 1)
+    suffix <- substring(ends, start + width)
+    first <- numbers[[1]][k]
+    last <- numbers[[2]][k]
+    if (prefix[1] != prefix[2] || suffix[1] != suffix[2] || first >= last) return(name)
+    paste0(prefix[1], seq(first, last), suffix[1])
+}
+
+#' Internal function to obtain the cluster identifier(s), level 2 first
+#' Returns a vector named by level (`"2"`, `"3"`).
 #' @noRd
 diag_clusterids <- function(model) {
-    cid <- model@syntax$clusterid
-    if (is.null(cid)) return(character(0))
-    toks <- unlist(strsplit(paste(as.character(cid), collapse = " "), "[[:space:];]+"), use.names = FALSE)
-    toks[nzchar(toks)]
+    lines <- info_lines(model)
+    levels <- c("2", "3")
+    ids <- lapply(levels, \(k) info_names(lines, paste0("Level-", k, " identifier")))
+    stats::setNames(unlist(ids), rep(levels, lengths(ids)))
 }
 
 #' Internal function to obtain level-2 latent random effects
-#' A latent is level-2 only when its LATENT declaration is grouped by a cluster
-#' identifier (e.g. `person = b0j b1j`). Returns a named vector latent -> cluster id.
+#' A latent is level-2 (or level-3) when Blimp lists it as a factor of that level.
+#' Returns a named vector latent -> cluster id.
 #' @noRd
 diag_level2_latents <- function(model) {
     clusterids <- diag_clusterids(model)
-    lat <- model@syntax$latent
-    if (!length(clusterids) || is.null(lat)) return(character(0))
-    pieces <- unlist(strsplit(paste(as.character(lat), collapse = "\n"), "[;\n]"), use.names = FALSE)
+    factors <- info_section(info_lines(model), "  FACTORS")
     out <- character(0)
-    for (p in pieces) {
-        if (!grepl("=", p, fixed = TRUE)) next
-        lhs <- trimws(sub("=.*$", "", p))
-        if (!lhs %in% clusterids) next
-        vars <- unlist(strsplit(trimws(sub("^[^=]*=", "", p)), "\\s+"), use.names = FALSE)
-        for (v in vars[nzchar(vars)]) out[v] <- lhs
+    for (k in names(clusterids)) {
+        for (v in info_names(factors, paste0("Level-", k))) out[v] <- clusterids[[k]]
     }
     out
 }
 
 #' Internal function to obtain predictors centered at their latent group mean
 #' @noRd
-diag_groupmean_vars <- function(model) {
-    cen <- model@syntax$center
-    if (is.null(cen)) return(character(0))
-    lines <- sub("#.*$", "", unlist(strsplit(paste(as.character(cen), collapse = "\n"), "\n", fixed = TRUE)))
-    out <- character(0)
-    for (p in unlist(strsplit(paste(lines, collapse = " "), ";", fixed = TRUE))) {
-        if (!grepl("=", p, fixed = TRUE)) next
-        if (tolower(trimws(sub("=.*$", "", p))) != "groupmean") next
-        vars <- unlist(strsplit(trimws(sub("^[^=]*=", "", p)), "\\s+"))
-        out <- c(out, vars[nzchar(vars)])
-    }
-    unique(out)
-}
+diag_groupmean_vars <- function(model) center_vars(model, "groupmean")
 
 # Fitted terms from @estimates ================================================
 
@@ -323,7 +360,7 @@ diag_outcomes <- function(model) {
         }
     }
 
-    # Level-2 latent random effects declared on the clusterid LATENT line
+    # Level-2 latent random effects (the factors Blimp lists at a cluster level)
     for (v in names(l2_latents)) {
         rc <- paste0(v, ".residual")
         if (!rc %in% cols || !l2_latents[[v]] %in% cols) next

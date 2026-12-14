@@ -168,10 +168,7 @@ jn_map <- function(formula, model, ci = 0.95, n_grid = 100, ...) {
     }
 
     # Centering info
-    centered_vars <- if (is.null(model@syntax$center)) character(0) else {
-        model@syntax$center |> strsplit(' ') |> unlist() |> tolower() |>
-            gsub(';', '', x = _)
-    }
+    centered_vars <- tolower(center_vars(model))
     is_centered <- function(name) {
         (tolower(name) |> sub("\\s*\\[[^]]*\\]$", "", x = _)) %in% centered_vars
     }

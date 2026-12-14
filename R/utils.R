@@ -174,7 +174,7 @@ order_by_mod_value <- function(labels) {
 #' Resolve a formula moderator name against the SIMPLE moderator list.
 #'
 #' If the supplied name appears directly in `simple_mods`, it's returned as-is.
-#' Otherwise, if the name is declared as nominal on the model (`model@syntax$nominal`),
+#' Otherwise, if the name is a nominal variable of the model ([nominal_var_names()]),
 #' the function looks in `simple_mods` for dummy-code columns of the form
 #' `name.1`, `name.2`, ... and returns those as a character vector so the
 #' caller can treat them as a compound moderator.
@@ -188,20 +188,14 @@ resolve_mod_name <- function(name, simple_mods, model) {
     name
 }
 
-#' Names of the variables declared nominal on the model (`model@syntax$nominal`)
+#' Names of the nominal variables in the model, as Blimp spells them
 #' @noRd
-nominal_var_names <- function(model) {
-    nominal_str <- model@syntax$nominal
-    if (is.null(nominal_str) || !length(nominal_str) || !nzchar(nominal_str))
-        return(character(0))
-    nominal_vars <- strsplit(nominal_str, "[ ;]+")[[1]]
-    nominal_vars[nzchar(nominal_vars)]
-}
+nominal_var_names <- function(model) as.character(names(info_nominal(info_lines(model))))
 
 #' The nominal variable whose dummy codes `names` are, or NULL
 #'
 #' Returns the variable name when every element of `names` is a dummy code
-#' (`var.k`) of the same variable declared nominal on the model.
+#' (`var.k`) of the same nominal variable of the model.
 #' @noRd
 nominal_dummy_base <- function(names, model) {
     if (!length(names) || !all(grepl("\\.[0-9]+$", names))) return(NULL)
@@ -874,4 +868,108 @@ refine_close_boundaries <- function(f_cached, boundaries, lower, upper,
         }
     }
     return(sort(unique(round(boundaries, digits = -log10(tol)))))
+}
+
+# Model information from Blimp's output ========================================
+#
+# Facts about the fitted model are read from the DATA INFORMATION and MODEL
+# INFORMATION header Blimp prints, not from the user's syntax (the one exception
+# is `diag_declared_vars()`, for types Blimp does not print). In that header
+# a list of names is whitespace separated and may continue on following lines,
+# which are indented deeper than the line holding the label. Blimp only breaks
+# a line between names, never inside one.
+
+#' Internal function to obtain the information header of Blimp's output
+#' From `DATA INFORMATION:` up to the `MODELS` listing or, without one, the next
+#' top-level heading (a line indented by at most one space; rblimp indents the
+#' warnings heading by one). Trailing white space is dropped.
+#' @noRd
+info_lines <- function(model) {
+    out <- sub("[[:space:]]+$", "", as.character(model@output))
+    start <- match("DATA INFORMATION:", out)
+    if (is.na(start)) {
+        cli::cli_warn(
+            c(
+                "Blimp's output has no {.field DATA INFORMATION} section.",
+                i = "Centering, predictor types, and cluster identifiers cannot be read from it."
+            ),
+            .frequency = "regularly", .frequency_id = "rblimp_no_information_header"
+        )
+        return(character(0))
+    }
+    out <- out[-seq_len(start)]
+    inside <- c("MODEL INFORMATION:", "VARIABLES IN IMPUTATION MODEL:")
+    end <- which(out == "  MODELS" | (grepl("^ ?[^[:space:]]", out) & !out %in% inside))[1]
+    if (is.na(end)) out else out[seq_len(end - 1)]
+}
+
+#' Internal function to obtain one section of the information header
+#' The lines under the heading line `heading`, up to the next blank line.
+#' @noRd
+info_section <- function(lines, heading) {
+    i <- match(heading, lines)
+    if (is.na(i)) return(character(0))
+    body <- lines[-seq_len(i)]
+    end <- which(!nzchar(body))[1]
+    if (is.na(end)) body else body[seq_len(end - 1)]
+}
+
+#' Internal function to obtain the names listed after a label
+#' Collects the names on every `label:` line of `lines` and on its continuation
+#' lines (the following lines indented deeper than the label line).
+#' @noRd
+info_names <- function(lines, label) {
+    indent <- attr(regexpr("^ *", lines), "match.length")
+    text <- character(0)
+    for (i in which(startsWith(substring(lines, indent + 1), paste0(label, ":")))) {
+        text <- c(text, substring(lines[i], indent[i] + nchar(label) + 2))
+        j <- i + 1
+        while (j <= length(lines) && nzchar(lines[j]) && indent[j] > indent[i]) {
+            text <- c(text, lines[j])
+            j <- j + 1
+        }
+    }
+    names <- unlist(strsplit(paste(text, collapse = " "), "[[:space:]]+"))
+    unique(names[nzchar(names)])
+}
+
+#' Internal function to obtain the nominal variables and their dummy codes
+#' Reads the `Nominal Dummy Codes:` listing (`n = n.2 n.3`, one variable per entry,
+#' continued on following lines). Returns a named list, variable -> dummy code names.
+#' @noRd
+info_nominal <- function(lines) {
+    i <- match("  Nominal Dummy Codes:", lines)
+    if (is.na(i)) return(list())
+    body <- lines[-seq_len(i)]
+    # The listing ends at the next entry of the header, which is indented as the heading is
+    end <- which(nzchar(body) & attr(regexpr("^ *", body), "match.length") <= 2)[1]
+    if (!is.na(end)) body <- body[seq_len(end - 1)]
+    body <- body[nzchar(body)]
+    starts <- grepl("^ *[^[:space:]]+ =( |$)", body)
+    if (!any(starts)) return(list())
+    entries <- split(body, cumsum(starts))[as.character(seq_len(sum(starts)))]
+    out <- lapply(entries, \(e) {
+        names <- unlist(strsplit(trimws(paste(e, collapse = " ")), "[[:space:]]+"))
+        names[-(1:2)]
+    })
+    names(out) <- vapply(entries, \(e) sub("^ *([^[:space:]]+) =.*$", "\\1", e[1]), "")
+    out
+}
+
+#' Internal function to obtain the centered variables of the model
+#' `type` keeps only the `"grandmean"` or `"groupmean"` centered ones. A centered
+#' latent cluster mean of `x` is returned as `x.mean`.
+#' @noRd
+center_vars <- function(model, type = c("grandmean", "groupmean")) {
+    lines <- info_lines(model)
+    labels <- c(grandmean = "Grand Mean Centered", groupmean = "Group Mean Centered")[type]
+    predictors <- info_section(lines, "  CENTERED PREDICTORS")
+    means <- info_section(lines, "  LATENT CLUSTER MEANS")
+    out <- character(0)
+    for (label in labels) {
+        cluster_means <- info_names(means, label)
+        if (length(cluster_means)) cluster_means <- paste0(cluster_means, ".mean")
+        out <- c(out, info_names(predictors, label), cluster_means)
+    }
+    unique(out)
 }

@@ -372,10 +372,7 @@ simple_plot <- function(formula, model, ci = 0.95, xvals, ...) {
     simple_data$.mf <- factor(simple_data$.combo_label, levels = unique(simple_data$.combo_label))
 
     # Centering checks
-    centered_vars <- if (is.null(model@syntax$center)) character(0) else {
-        model@syntax$center |> strsplit(' ') |> unlist() |> tolower() |>
-            gsub(';', '', x = _)
-    }
+    centered_vars <- tolower(center_vars(model))
     is_centered <- function(name) {
         (tolower(name) |> sub("\\s*\\[[^]]*\\]$", "", x = _)) %in% centered_vars
     }

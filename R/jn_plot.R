@@ -416,10 +416,7 @@ jn_plot <- function(formula, model, ci = 0.95, ...) {
     extra_formula_mods <- formula_mods[-1]
 
     # Centering check
-    centered_vars <- if (is.null(model@syntax$center)) character(0) else {
-        model@syntax$center |> strsplit(' ') |> unlist() |> tolower() |>
-            gsub(';', '', x = _)
-    }
+    centered_vars <- tolower(center_vars(model))
     var_is_cent <- function(name) {
         (tolower(name) |> sub("\\s*\\[[^]]*\\]$", "", x = _)) %in% centered_vars
     }
