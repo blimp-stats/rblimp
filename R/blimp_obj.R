@@ -57,7 +57,7 @@ setClass("blimp_obj", slots = list(
 #' output and the syntax it was given. Printing the object shows Blimp's error.
 #'
 #' @details
-#' Use `inherits(x, "blimp_failed")` to test if a model did not run. [`output()`] returns
+#' Use [`is_failed()`] to test if a model did not run. [`output()`] returns
 #' Blimp's full output and the `syntax` slot holds the input. A `blimp_failed` object has no
 #' results, so functions that need a fitted model stop with an error.
 #'
@@ -71,12 +71,51 @@ setClass("blimp_obj", slots = list(
 #'   stopped without reporting one
 #' @slot exitcode The exit code returned by Blimp
 #'
-#' @seealso [`rblimp()`]
+#' @seealso [`rblimp()`], [`is_failed()`]
 #' @export
 setClass("blimp_failed", slots = list(
     call = "language", syntax = "blimp_syntax", output = "blimp_out",
     error = "character", exitcode = "numeric"
 ))
+
+#' Test if a Blimp model did not run
+#'
+#' @description
+#' Tests if an object returned by [`rblimp()`] is a [`blimp_failed`] object. That is what
+#' [`rblimp()`] returns, with a warning, when Blimp reports an error or stops before writing
+#' its results.
+#'
+#' @param x an object returned by [`rblimp()`], [`rblimp_fcs()`], or [`by_group()`]
+#' @returns `TRUE` if Blimp did not fit the model and `FALSE` otherwise. For the result of
+#' [`by_group()`], a named logical vector with one value for each group.
+#' @seealso [`blimp_failed`], [`rblimp()`]
+#' @examplesIf has_blimp()
+#' # Generate Data
+#' mydata <- rblimp_sim(
+#'     c(
+#'         'x ~ normal(0, 1)',
+#'         'y ~ normal(0, 1)'
+#'     ),
+#'     n = 100,
+#'     seed = 10972
+#' )
+#'
+#' # `z` is not in the data, so Blimp reports an error
+#' model <- suppressWarnings(rblimp(
+#'     'y ~ z',
+#'     mydata,
+#'     seed = 3927,
+#'     burn = 1000,
+#'     iter = 1000
+#' ))
+#'
+#' # Test if the model did not run
+#' is_failed(model)
+#' @export
+is_failed <- function(x) {
+    if (inherits(x, "blimp_bygroup")) return(vapply(x, inherits, logical(1), what = "blimp_failed"))
+    inherits(x, "blimp_failed")
+}
 
 #' Internal function to describe why Blimp did not finish a model
 #' Blimp's error message as one line, or a statement that none was reported.

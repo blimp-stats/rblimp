@@ -86,7 +86,7 @@
 #' holds the input. It has no results, so the plotting functions and [`as.mitml()`] stop with an error.
 #'
 #' Code that runs many models, such as a simulation, should test each result with
-#' `inherits(x, "blimp_failed")` before using it. The warning has the class `blimp_failed_warning`,
+#' [`is_failed()`] before using it. The warning has the class `blimp_failed_warning`,
 #' so it can also be caught with [`tryCatch`] or [`withCallingHandlers`].
 #'
 #' @returns A [`blimp_obj`] with the results of the model. If Blimp reports an error or stops before

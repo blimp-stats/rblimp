@@ -11,7 +11,7 @@ before writing its results. It holds what is needed to see what went wrong: Blim
 output and the syntax it was given. Printing the object shows Blimp's error.
 }
 \details{
-Use \code{inherits(x, "blimp_failed")} to test if a model did not run. \code{\link[=output]{output()}} returns
+Use \code{\link[=is_failed]{is_failed()}} to test if a model did not run. \code{\link[=output]{output()}} returns
 Blimp's full output and the \code{syntax} slot holds the input. A \code{blimp_failed} object has no
 results, so functions that need a fitted model stop with an error.
 }
@@ -31,5 +31,5 @@ stopped without reporting one}
 }}
 
 \seealso{
-\code{\link[=rblimp]{rblimp()}}
+\code{\link[=rblimp]{rblimp()}}, \code{\link[=is_failed]{is_failed()}}
 }

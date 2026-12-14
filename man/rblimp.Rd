@@ -213,7 +213,7 @@ or summarizing it shows Blimp's error, \code{\link[=output]{output()}} returns t
 holds the input. It has no results, so the plotting functions and \code{\link[=as.mitml]{as.mitml()}} stop with an error.
 
 Code that runs many models, such as a simulation, should test each result with
-\code{inherits(x, "blimp_failed")} before using it. The warning has the class \code{blimp_failed_warning},
+\code{\link[=is_failed]{is_failed()}} before using it. The warning has the class \code{blimp_failed_warning},
 so it can also be caught with \code{\link{tryCatch}} or \code{\link{withCallingHandlers}}.
 }
 
