@@ -130,7 +130,10 @@ grand means. With one imputation saved per iteration (\code{nimps} equal to
 \code{iter}) the total variance proportions reproduce Blimp's R-square
 statistics for a model specified with \code{|}, except in the first iteration of
 each chain, whose previous iteration is not saved; with fewer, an iteration
-borrows the latent group means and imputed values of a nearby iteration.
+borrows the latent group means and imputed values of a nearby iteration, so
+the result is an approximation. The first line of the printed output says
+whether the result is approximated; setting \code{nimps} equal to \code{iter} removes
+the approximation.
 Covariance matrices use all level-1 records with finite values
 on every term (divisor N - 1), with higher-level variables repeated for each
 record, as in Blimp's variance functions. Group mean centered predictors

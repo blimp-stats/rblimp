@@ -101,7 +101,10 @@
 #' `iter`) the total variance proportions reproduce Blimp's R-square
 #' statistics for a model specified with `|`, except in the first iteration of
 #' each chain, whose previous iteration is not saved; with fewer, an iteration
-#' borrows the latent group means and imputed values of a nearby iteration.
+#' borrows the latent group means and imputed values of a nearby iteration, so
+#' the result is an approximation. The first line of the printed output says
+#' whether the result is approximated; setting `nimps` equal to `iter` removes
+#' the approximation.
 #' Covariance matrices use all level-1 records with finite values
 #' on every term (divisor N - 1), with higher-level variables repeated for each
 #' record, as in Blimp's variance functions. Group mean centered predictors
@@ -273,7 +276,9 @@ rsquare <- function(model, outcome, ci = 0.95, digits = 3) {
         variances = v,
         uncentered = attr(v, "uncentered"),
         approximate = attr(v, "approximate"),
+        exact = attr(v, "exact"),
         nimps = length(model@imputations),
+        nchain = max(1L, length(model@burn)),
         ci = ci,
         digits = digits
     )
@@ -836,7 +841,13 @@ rsquare_components <- function(model, parts) {
     rand_total <- Reduce(`+`, lapply(seq_len(L)[-1], \(l) out[[paste0("slope", l)]] + out[[paste0("icept", l)]]), 0)
     out$total <- fixed_total + rand_total + sigma2
     # TRUE when the moments come from the average imputation and a term varies across imputations
-    structure(as.data.frame(out), uncentered = uncentered, approximate = isTRUE(moments[[1]]$varies))
+    approximate <- isTRUE(moments[[1]]$varies)
+    # TRUE when no iteration borrows moments that differ from its own: an imputation for
+    # every iteration, or moments that are the same in every imputation
+    exact <- if (length(model@imputations) == 0) !approximate else M >= nd || (M > 1 && all(vapply(
+        moments[-1], \(mo) isTRUE(all.equal(mo[c("cov", "mean")], moments[[1]][c("cov", "mean")])), TRUE
+    )))
+    structure(as.data.frame(out), uncentered = uncentered, approximate = approximate, exact = exact)
 }
 
 #' Pair each iteration with the iteration before it and with a saved imputation.
@@ -1131,6 +1142,27 @@ render_rsquare <- function(x, digits = 3) {
 
     parts <- attr(x, "structure")
     cli::cli_h2("R-Square Decomposition: {attr(x, 'outcome')}")
+    niter <- nrow(attr(x, "variances"))
+    nchain <- attr(x, "nchain")
+    nimps <- attr(x, "nimps")
+    if (attr(x, "exact")) cli::cli_alert_info(
+        "Based on {niter} iterations using {nchain} chain{?s}."
+    ) else if (nimps > 0) cli::cli_alert_info(
+        "Approximated from {niter} iterations using {nimps} imputation{?s}."
+    ) else cli::cli_alert_info(
+        "Approximated from {niter} iterations using the average imputation."
+    )
+    if (identical(parts$link, "probit")) cli::cli_alert_info(
+        "Probit model: the residual variance of the latent response is fixed at 1."
+    )
+    if (identical(parts$link, "logit")) cli::cli_alert_info(
+        "Logistic model: the residual variance of the latent response is fixed at pi^2/3 = 3.29."
+    )
+    unc <- attr(x, "uncentered")
+    if (length(unc)) cli::cli_alert_info(
+        "Not centered within clusters: {unc}. {?Its/Their} full variance counts at level 1."
+    )
+    if (parts$nlevels > 1) cat("\n")
     for (l in seq_len(parts$nlevels)[-1]) {
         rl <- Filter(\(r) r$level == l, parts$random)
         desc <- vapply(rl, \(r) {
@@ -1167,22 +1199,6 @@ render_rsquare <- function(x, digits = 3) {
             cat(values[ri, , drop = FALSE], fill = TRUE)
         }
     }
-    if (attr(x, "nimps") > 0) cli::cli_alert_info(
-        "Predictor moments are computed from {attr(x, 'nimps')} imputed data sets, each paired with the iterations closest to it."
-    ) else if (isTRUE(attr(x, "approximate"))) cli::cli_alert_info(
-        "Predictor moments are approximated from the average imputation and the variance of the imputations. Refit with {.arg nimps} to include the covariances among imputed or latent values of different variables."
-    )
-    link <- attr(x, "structure")$link
-    if (identical(link, "probit")) cli::cli_alert_info(
-        "Probit model: the residual variance of the latent response is fixed at 1."
-    )
-    if (identical(link, "logit")) cli::cli_alert_info(
-        "Logistic model: the residual variance of the latent response is fixed at pi^2/3 = 3.29."
-    )
-    unc <- attr(x, "uncentered")
-    if (length(unc)) cli::cli_alert_info(
-        "Not centered within clusters: {unc}. {?Its/Their} full variance counts at level 1."
-    )
     invisible(x)
 }
 
