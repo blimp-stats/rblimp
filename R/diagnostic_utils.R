@@ -33,7 +33,7 @@
 #            <dv>.<k>.residual (nominal)  <var>.latent  <var>.yjt  var.<dv>.predicted
 #   level-2  <dv>[cluster]      the DV's random-intercept residual
 #            <x>.mean[cluster]  a latent group mean
-#            <dv>$<x>[cluster]  a random-slope residual (not diagnosed)
+#            <dv>$<x>[cluster]  the DV's random-slope residual for <x>
 
 utils::globalVariables(c(
     "x", "y", "z", "case", "cluster", "rank", "value", "type", "weight",
@@ -360,6 +360,20 @@ diag_outcomes <- function(model) {
         }
     }
 
+    # Level-2 random-slope residuals <dv>$<predictor>[cluster] of a level-1 outcome
+    for (b in names(out)) {
+        if (out[[b]]$level != 1L) next
+        bases <- gsub(".", "\\.", out[[b]]$terms, fixed = TRUE)
+        rx <- paste0("^(", paste(bases, collapse = "|"), ")\\$(.+)\\[(.+)\\]$")
+        for (v in grep(rx, cols, value = TRUE)) {
+            out[[v]] <- list(
+                name = v, level = 2L, type = "continuous", residual = v, parent = b,
+                parent_type = out[[b]]$type, cluster = sub(rx, "\\3", v),
+                terms = out[[b]]$terms, slope_of = sub(rx, "\\2", v)
+            )
+        }
+    }
+
     # Level-2 latent random effects (the factors Blimp lists at a cluster level)
     for (v in names(l2_latents)) {
         rc <- paste0(v, ".residual")
@@ -408,10 +422,30 @@ diag_outcome_predictors <- function(model, outcome, latents = FALSE) {
         return(list(level1 = preds, level2 = character(0)))
     }
     is_l2 <- vapply(preds, \(p) is_cluster_constant(d[[p]], d[[cl]]), TRUE)
+    # A random slope's predictors are the level-2 variables that interact with its predictor
+    if (!is.null(outcome$slope_of)) {
+        partners <- vapply(diag_slope_partners(model, outcome), diag_resolve_column, "", data = d)
+        return(list(level1 = character(0), level2 = preds[is_l2 & preds %in% partners]))
+    }
     # Cluster-constant predictors are plotted only against the outcome's level-2
     # residual when it has one, so they never appear twice
     drop_l2 <- outcome$level == 1L && length(outcome$level2_residuals) > 0
     list(level1 = if (drop_l2) preds[!is_l2] else preds, level2 = preds[is_l2])
+}
+
+#' Internal function to find the variables that interact with a random slope's predictor
+#' The other variables in the parent outcome's product terms that contain the slope's
+#' predictor (`x*m` gives `m` for the slope of `x`).
+#' @noRd
+diag_slope_partners <- function(model, outcome) {
+    tt <- diag_term_table(model)
+    terms <- tt$term[tt$base %in% outcome$terms & tt$kind == "mean"]
+    vars <- lapply(terms, \(t) {
+        ex <- diag_term_expr(t)
+        if (is.null(ex)) character(0) else all.vars(ex)
+    })
+    vars <- vars[vapply(vars, \(v) length(v) > 1L && outcome$slope_of %in% v, TRUE)]
+    setdiff(unique(unlist(vars, use.names = FALSE)), outcome$slope_of)
 }
 
 #' Internal function to check whether a column is constant within every cluster

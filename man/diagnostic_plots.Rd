@@ -65,7 +65,8 @@ The plots for each outcome depend on its type:\tabular{ll}{
    Continuous, clustered \tab also \verb{<dv>.cluster_variance} \cr
    Nominal \tab \verb{<dv>.<k>.binned}, \verb{<dv>.<k>.<predictor>} for each non-reference category \code{k}; \verb{<dv>.<predictor>.probability} \cr
    Count \tab \verb{<dv>.index}, \verb{<dv>.<predictor>} (Pearson residuals) \cr
-   Level-2 residual or latent \tab \verb{<name>.index}, \verb{<name>.<level-2 predictor>} \cr
+   Level-2 random intercept or latent \tab \verb{<name>.index}, \verb{<name>.<level-2 predictor>} \cr
+   Level-2 random slope (\verb{<dv>$<x>[cluster]}) \tab \verb{<name>.index}, \verb{<name>.<level-2 predictor>} for each predictor interacting with \code{x} \cr
 }
 
 

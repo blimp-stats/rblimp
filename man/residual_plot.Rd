@@ -19,8 +19,9 @@ residual_plot(
 \item{model}{a \code{\link{blimp_obj}} with saved imputations.}
 
 \item{variable}{a character string naming one outcome. This is a level-1 outcome
-(e.g., \code{"y"}), a level-2 random-intercept residual (e.g., \code{"y[school]"}), or a level-2
-latent random effect declared on the cluster identifier's LATENT line. For a nominal
+(e.g., \code{"y"}), a level-2 random-intercept residual (e.g., \code{"y[school]"}), a level-2
+random-slope residual (e.g., \code{"y$x[school]"}), or a level-2 latent random effect
+declared on the cluster identifier's LATENT line. For a nominal
 outcome, the parent name (e.g., \code{"y"}) plots every non-reference category and a
 category name (e.g., \code{"y.2"}) plots one.}
 
@@ -97,7 +98,8 @@ with a panel for each non-reference category. There is no index plot.
 parameter. Each imputation uses the dispersion value from the MCMC iteration it was
 saved at. There is no residual-vs-predicted plot.
 \item \strong{Level-2 residuals}: one value per cluster, against level-2 predictors or as an
-index plot. In a clustered model, level-1 plots use within-cluster predictors only, and
+index plot. A random slope's level-2 predictors are the variables in cross-level
+interactions with its predictor (\code{m} for the slope of \code{x} in \code{x*m}). In a clustered model, level-1 plots use within-cluster predictors only, and
 continuous predictors centered at their latent group mean are shown as within-cluster
 deviations. Group-mean centered ordinal and nominal predictors are shown on their own
 values, because Blimp saves their group mean on the latent scale.
