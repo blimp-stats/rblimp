@@ -223,9 +223,14 @@ resid_vs_predictors <- function(model, imp_list, outcome, x, se, index_threshold
         } else if (any(bad %in% c("predicted", "case", "cluster"))) {
             c("i" = "For the special plots, start the name with {.code #}, e.g. {.val {paste0('#', bad[1])}}.")
         }
+        # Only the special plots this outcome has
+        special <- c(
+            if (outcome$level == 1L && outcome$type != "count") "#predicted",
+            if (outcome$type != "nominal") "#case"
+        )
         throw_error(c(
             "{.val {bad}} {?is/are} not {?a predictor/predictors} of {.val {outcome$name}}.",
-            "i" = "Valid values: {.val {c('#predicted', '#case', names(allowed))}}.",
+            "i" = "Valid values: {.val {c(special, names(allowed))}}.",
             hint
         ))
     }

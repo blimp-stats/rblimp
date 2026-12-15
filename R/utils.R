@@ -312,7 +312,8 @@ parse_plot_formula <- function(formula) {
     list(
         is_param       = FALSE,
         outcome        = as.character(out_lang),
-        focal          = if (is.call(focal_lang)) paste(deparse(focal_lang), collapse = "")
+        # Blimp's labels have no spaces (`x*z`), but `deparse` adds them
+        focal          = if (is.call(focal_lang)) gsub("\\s+", "", deparse1(focal_lang))
                          else as.character(focal_lang),
         bare_mods      = parsed$bare_mods,
         mod_components = parsed$mod_components,

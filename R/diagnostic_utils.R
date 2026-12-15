@@ -747,7 +747,7 @@ outlier_labels <- function(df, value_col, threshold, max_labels, two_sided = FAL
 #' @noRd
 var_label <- function(var) {
     if (grepl("\\[.+\\]$", var)) {
-        if (grepl("\\$", var)) return(paste(sub("^.+\\$(.+)\\[.+\\]$", "\\1", var), "Random Slope"))
+        if (grepl("\\$", var)) return(paste(sub("^(.+)\\$(.+)\\[.+\\]$", "\\1 ~ \\2", var), "Random Slope"))
         if (grepl("\\.mean\\[.+\\]$", var)) return(paste(sub("\\.mean\\[.+\\]$", "", var), "Latent Mean"))
         return(paste(sub("\\[.+\\]$", "", var), "Random Intercept"))
     }
