@@ -399,7 +399,7 @@ jn_plot <- function(formula, model, ci = 0.95, ...) {
     )
 
     # Parse formula via language tree (handles bare mods, `at(...)`, `join(...)`)
-    pf <- parse_plot_formula(formula)
+    pf <- parse_model_formula(formula, model)
     is_param           <- isTRUE(pf$is_param)
     out                <- pf$outcome
     pre                <- pf$focal
@@ -426,9 +426,9 @@ jn_plot <- function(formula, model, ci = 0.95, ...) {
 
     # Moderator range from the imputed data; fall back to a default range when
     # the imputed CSV has no usable column names (e.g. SIMULATE + nominal).
-    ind <- (model@average_imp |> names() |> tolower()) == tolower(mod)
+    ind <- (model@average_imp |> names() |> short_mean_names(model) |> tolower()) == tolower(mod)
     if (sum(ind) != 1) {
-        ind <- (model@average_imp |> names() |> tolower()) == tolower(paste0(mod, ".latent"))
+        ind <- (model@average_imp |> names() |> short_mean_names(model) |> tolower()) == tolower(paste0(mod, ".latent"))
     }
     if (sum(ind) != 1) {
         cli::cli_alert_warning(c(
@@ -531,7 +531,7 @@ jn_plot <- function(formula, model, ci = 0.95, ...) {
         names(ce_list) <- vapply(simple_groups, `[[`, character(1), "label")
     } else {
         # Legacy fallback: build a single compute_condeff from model@estimates
-        pnames <- model@estimates |> row.names() |> tolower()
+        pnames <- model@estimates |> row.names() |> short_mean_names(model) |> tolower()
         bx_sel <- which(pnames == tolower(paste0(out, " ~ ", pre)))
         bxm_s1 <- which(pnames == tolower(paste0(out, " ~ ", pre, "*", mod)))
         bxm_s2 <- which(pnames == tolower(paste0(out, " ~ ", mod, "*", pre)))
@@ -810,7 +810,7 @@ parse_simple_groups <- function(model, out, pre, mod, at_filter = list()) {
     slope <- simple[, startsWith(simple_names, 'SLOPE:'), drop = FALSE]
     n <- names(slope)
 
-    parsed <- parse_simple_colnames(n)
+    parsed <- parse_simple_colnames(short_mean_names(n, model))
 
     keep <- vapply(parsed, function(p) {
         length(p$outcome) == 1 && length(p$predictor) == 1 &&
@@ -894,7 +894,7 @@ available_param_labels <- function(model) {
     sn  <- names(model@simple)
     isp <- startsWith(sn, 'PARAM:')
     if (!any(isp)) return(character(0))
-    pl <- parse_param_colnames(sub('^PARAM: ', '', sn[isp]))
+    pl <- parse_param_colnames(short_mean_names(sub('^PARAM: ', '', sn[isp]), model))
     unique(vapply(pl, `[[`, character(1), "label"))
 }
 
@@ -911,7 +911,7 @@ parse_param_groups <- function(model, label, mod, at_filter = list()) {
     isp <- startsWith(simple_names, 'PARAM:')
     if (!any(isp)) return(NULL)
     param  <- simple[, isp, drop = FALSE]
-    parsed <- parse_param_colnames(sub('^PARAM: ', '', simple_names[isp]))
+    parsed <- parse_param_colnames(short_mean_names(sub('^PARAM: ', '', simple_names[isp]), model))
 
     target <- normalize_param_label(label)
     keep <- vapply(parsed, function(p) {

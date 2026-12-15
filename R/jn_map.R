@@ -84,7 +84,7 @@ jn_map <- function(formula, model, ci = 0.95, n_grid = 100, ...) {
         i = "Specify {.arg simple} when running {.cli rblimp}."
     ))
 
-    pf <- parse_plot_formula(formula)
+    pf <- parse_model_formula(formula, model)
     if (isTRUE(pf$is_param)) throw_error(c(
         "{.fn jn_map} does not support compound-parameter ({.code PARAM:}) effects.",
         i = "Use {.fn jn_plot} with {.code \"{pf$focal}\" ~ moderator} for a 1-D region of significance."
@@ -116,7 +116,7 @@ jn_map <- function(formula, model, ci = 0.95, n_grid = 100, ...) {
     names(simple) <- gsub('(SLOPE|INTER): ', '', simple_names)
     slope <- simple[, startsWith(simple_names, 'SLOPE:'), drop = FALSE]
 
-    parsed <- parse_simple_colnames(names(slope))
+    parsed <- parse_simple_colnames(short_mean_names(names(slope), model))
 
     keep <- vapply(parsed, function(p) {
         length(p$outcome) == 1 && length(p$predictor) == 1 &&
@@ -177,9 +177,9 @@ jn_map <- function(formula, model, ci = 0.95, n_grid = 100, ...) {
 
     # Look up moderator data and range
     fetch_mod <- function(m) {
-        ind <- (tolower(names(model@average_imp))) == tolower(m)
+        ind <- tolower(short_mean_names(names(model@average_imp), model)) == tolower(m)
         if (sum(ind) != 1) {
-            ind <- (tolower(names(model@average_imp))) == tolower(paste0(m, ".latent"))
+            ind <- tolower(short_mean_names(names(model@average_imp), model)) == tolower(paste0(m, ".latent"))
         }
         if (sum(ind) != 1) return(NULL)
         imputed_values(model, names(model@average_imp)[ind])

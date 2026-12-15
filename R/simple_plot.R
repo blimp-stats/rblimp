@@ -34,6 +34,11 @@
 #'   \deqn{\code{focal | join(moderator.2, moderator.3)}}
 #' `join()` is only valid in the first (color/legend) position of the formula.
 #'
+#' A latent group mean can be the focal predictor or a moderator. In a two-level
+#' model it is named `x.mean`. In a three-level model the cluster identifier says
+#' which mean it is, so it is named `x.mean[cluster]` (in `at()`, with backticks):
+#'   \deqn{\code{x.mean | moderator}}
+#'
 #' A bare moderator plots every value Blimp emitted for it. To plot only some of
 #' them, use `at()` on its own -- it filters the values and names the moderator
 #' at the same time:
@@ -120,7 +125,7 @@ simple_plot <- function(formula, model, ci = 0.95, xvals, ...) {
 
     # Parse formula via language tree: extracts outcome, focal, bare moderators
     # (color + facet), held-constant filter (`at`), and compound bundles (`join`).
-    pf <- parse_plot_formula(formula)
+    pf <- parse_model_formula(formula, model)
     if (isTRUE(pf$is_param)) throw_error(c(
         "{.fn simple_plot} does not support compound-parameter ({.code PARAM:}) effects.",
         i = "They have no intercept, so there is no conditional line to draw.",
@@ -160,7 +165,7 @@ simple_plot <- function(formula, model, ci = 0.95, xvals, ...) {
 
     # Parse each slope column name into structured pieces.
     n <- names(slope)
-    parsed <- parse_simple_colnames(n)
+    parsed <- parse_simple_colnames(short_mean_names(n, model))
 
     # Auto-expand any bare moderator that isn't directly in SIMPLE but is
     # declared as `nominal=` on the model -- treat its dummy codes as one
@@ -214,7 +219,6 @@ simple_plot <- function(formula, model, ci = 0.95, xvals, ...) {
     focal_set <- resolve_mod_name(pre, focal_preds, model)
     focal_base <- nominal_dummy_base(focal_set, model)
     is_nominal_focal <- !is.null(focal_base)
-    if (!is_nominal_focal) pre <- focal_set
 
     # Filter: outcome matches, predictor matches, every required component present
     keep <- vapply(parsed, function(p) {
@@ -435,9 +439,9 @@ simple_plot <- function(formula, model, ci = 0.95, xvals, ...) {
     } else {
         # Handle xvals
         if (missing(xvals)) {
-            ind <- is_equal(model@average_imp |> names(), pre)
+            ind <- is_equal(model@average_imp |> names() |> short_mean_names(model), pre)
             if (sum(ind) != 1) {
-                ind <- is_equal(model@average_imp |> names(), paste0(pre, '.latent'))
+                ind <- is_equal(model@average_imp |> names() |> short_mean_names(model), paste0(pre, '.latent'))
             }
             if (sum(ind) != 1) {
                 # Some Blimp configurations (e.g. SIMULATE with nominal predictors)

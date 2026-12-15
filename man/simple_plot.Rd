@@ -48,6 +48,11 @@ they are then labeled by their values (e.g., \verb{moderator.2 @ 1, moderator.3 
 \deqn{\code{focal | join(moderator.2, moderator.3)}}
 \code{join()} is only valid in the first (color/legend) position of the formula.
 
+A latent group mean can be the focal predictor or a moderator. In a two-level
+model it is named \code{x.mean}. In a three-level model the cluster identifier says
+which mean it is, so it is named \code{x.mean[cluster]} (in \code{at()}, with backticks):
+\deqn{\code{x.mean | moderator}}
+
 A bare moderator plots every value Blimp emitted for it. To plot only some of
 them, use \code{at()} on its own -- it filters the values and names the moderator
 at the same time:

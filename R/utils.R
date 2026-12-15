@@ -177,14 +177,10 @@ order_by_mod_value <- function(labels) {
 #' Otherwise, if the name is a nominal variable of the model ([nominal_var_names()]),
 #' the function looks in `simple_mods` for dummy-code columns of the form
 #' `name.1`, `name.2`, ... and returns those as a character vector so the
-#' caller can treat them as a compound moderator. A latent group mean
-#' written without its cluster (`x.mean`) resolves to the one SIMPLE name
-#' `x.mean[<cluster>]`.
+#' caller can treat them as a compound moderator.
 #' @noRd
 resolve_mod_name <- function(name, simple_mods, model) {
     if (tolower(name) %in% tolower(simple_mods)) return(name)
-    latent <- simple_mods[startsWith(tolower(simple_mods), paste0(tolower(name), "["))]
-    if (endsWith(tolower(name), ".mean") && length(latent) == 1) return(latent)
     if (!(tolower(name) %in% tolower(nominal_var_names(model)))) return(name)
     pattern <- paste0("^", tolower(name), "\\.[0-9]+$")
     matches <- simple_mods[grepl(pattern, tolower(simple_mods))]
@@ -240,6 +236,30 @@ nominal_value <- function(dummies, vals, cats) {
     if (anyNA(v) || !all(v %in% c(0, 1)) || sum(v) > 1) return(NULL)
     if (sum(v) == 0) return(cats$reference)
     unname(cats$codes[tolower(dummies[v == 1])])
+}
+
+#' Drop the cluster identifier from latent group means in a two-level model
+#'
+#' Blimp labels a latent group mean `x.mean[<cluster>]`. With one cluster
+#' identifier that is always the same mean, so it is named `x.mean`. With more
+#' than one the identifier says which mean it is, and the names are unchanged.
+#' @noRd
+short_mean_names <- function(names, model) {
+    if (length(names) == 0 || length(diag_clusterids(model)) != 1) return(names)
+    gsub("\\.mean\\[[^]]*\\]", ".mean", names, ignore.case = TRUE)
+}
+
+#' Parse a plot formula, naming latent group means as [short_mean_names()] does
+#' @noRd
+parse_model_formula <- function(formula, model) {
+    pf <- parse_plot_formula(formula)
+    short <- function(x) short_mean_names(x, model)
+    pf$focal          <- short(pf$focal)
+    pf$bare_mods      <- short(pf$bare_mods)
+    pf$mod_components <- lapply(pf$mod_components, short)
+    names(pf$mod_components) <- short(names(pf$mod_components))
+    names(pf$at_filter)      <- short(names(pf$at_filter))
+    pf
 }
 
 #' Parse the RHS of a simple_plot / jn_plot formula
@@ -313,6 +333,11 @@ parse_mod_terms <- function(mod_lang) {
     }
     terms <- walk_plus(mod_lang)
 
+    # A moderator name: a symbol, a string, or a latent mean `x.mean[cluster]`
+    is_mod_name <- function(e) is.name(e) || is.character(e) ||
+        (is.call(e) && identical(e[[1]], as.name("[")))
+    mod_name <- function(e) if (is.call(e)) deparse1(e) else as.character(e)
+
     bare_mods      <- character()       # display names (per logical moderator)
     mod_components <- list()            # display name -> char vec of SIMPLE mod names
     at_filter      <- list()
@@ -337,15 +362,15 @@ parse_mod_terms <- function(mod_lang) {
             if (length(args) < 2)
                 throw_error("{.fn join} requires at least 2 moderators.")
             comps <- vapply(args, function(a) {
-                if (!is.name(a) && !is.character(a))
+                if (!is_mod_name(a))
                     throw_error("Arguments to {.fn join} must be bare moderator names.")
-                as.character(a)
+                mod_name(a)
             }, character(1))
             label <- paste(comps, collapse = ", ")
             bare_mods <- c(bare_mods, label)
             mod_components[[label]] <- comps
-        } else if (is.name(t) || is.character(t)) {
-            nm <- as.character(t)
+        } else if (is_mod_name(t)) {
+            nm <- mod_name(t)
             bare_mods <- c(bare_mods, nm)
             mod_components[[nm]] <- nm
         } else {
