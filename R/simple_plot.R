@@ -214,6 +214,7 @@ simple_plot <- function(formula, model, ci = 0.95, xvals, ...) {
     focal_set <- resolve_mod_name(pre, focal_preds, model)
     focal_base <- nominal_dummy_base(focal_set, model)
     is_nominal_focal <- !is.null(focal_base)
+    if (!is_nominal_focal) pre <- focal_set
 
     # Filter: outcome matches, predictor matches, every required component present
     keep <- vapply(parsed, function(p) {

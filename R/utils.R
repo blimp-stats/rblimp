@@ -177,10 +177,14 @@ order_by_mod_value <- function(labels) {
 #' Otherwise, if the name is a nominal variable of the model ([nominal_var_names()]),
 #' the function looks in `simple_mods` for dummy-code columns of the form
 #' `name.1`, `name.2`, ... and returns those as a character vector so the
-#' caller can treat them as a compound moderator.
+#' caller can treat them as a compound moderator. A latent group mean
+#' written without its cluster (`x.mean`) resolves to the one SIMPLE name
+#' `x.mean[<cluster>]`.
 #' @noRd
 resolve_mod_name <- function(name, simple_mods, model) {
     if (tolower(name) %in% tolower(simple_mods)) return(name)
+    latent <- simple_mods[startsWith(tolower(simple_mods), paste0(tolower(name), "["))]
+    if (endsWith(tolower(name), ".mean") && length(latent) == 1) return(latent)
     if (!(tolower(name) %in% tolower(nominal_var_names(model)))) return(name)
     pattern <- paste0("^", tolower(name), "\\.[0-9]+$")
     matches <- simple_mods[grepl(pattern, tolower(simple_mods))]
@@ -288,7 +292,8 @@ parse_plot_formula <- function(formula) {
     list(
         is_param       = FALSE,
         outcome        = as.character(out_lang),
-        focal          = as.character(focal_lang),
+        focal          = if (is.call(focal_lang)) paste(deparse(focal_lang), collapse = "")
+                         else as.character(focal_lang),
         bare_mods      = parsed$bare_mods,
         mod_components = parsed$mod_components,
         at_filter      = parsed$at_filter
