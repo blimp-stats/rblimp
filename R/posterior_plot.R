@@ -13,10 +13,16 @@ make_plot_data <- function(model, parameter) {
     param_num <- if (is.numeric(parameter)) {
         parameter
     } else if (is.character(parameter)) {
-        # Check estimate names
-        c(
-            grep(tolower(parameter), tolower(rownames(model@estimates)), fixed = TRUE),
-            grep(tolower(parameter), tolower(names(model@iterations)), fixed = TRUE)
+        # A full name (as printed or as in `@iterations`) selects that parameter.
+        # Otherwise fall back to a part of a name, which must point to one parameter.
+        sterm <- tolower(trimws(parameter))
+        exact <- union(
+            which(tolower(rownames(model@estimates)) == sterm),
+            which(tolower(names(model@iterations)) == sterm)
+        )
+        if (length(exact) > 0) exact else union(
+            grep(sterm, tolower(rownames(model@estimates)), fixed = TRUE),
+            grep(sterm, tolower(names(model@iterations)), fixed = TRUE)
         )
     } else throw_error("Unable to Determine Parameter for: {parameter}")
 
@@ -58,7 +64,10 @@ make_labeller <- function(pnames, quants) {
 #' Generates [`ggplot2::ggplot`] plots using [`ggplot2::geom_density`] based on the output from [`rblimp`]
 #' @param model an [`blimp_obj`].
 #' @param selector a name of a variable, a name of a parameter, a number of a parameter,
-#' or a combination of any of them. If left empty, a plot of all parameters will be returned. See Examples.
+#' or a combination of any of them. A parameter's name is the one printed in the output
+#' (e.g., `'y ~ x1'`) or its column name in the `iterations` slot (e.g., `'y.regressed on.x1'`).
+#' Part of a name also works when it matches only one parameter.
+#' If left empty, a plot of all parameters will be returned. See Examples.
 #' @param ... arguments passed to internally called [`ggplot2::facet_wrap`] when used.
 #' @returns a [`ggplot2::ggplot`] plot
 #' @details
