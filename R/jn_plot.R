@@ -481,6 +481,13 @@ jn_plot <- function(formula, model, ci = 0.95, ...) {
         simple_groups <- if (NROW(model@simple) > 0) {
             parse_simple_groups(model, out, pre, mod, at_filter = at_filter)
         } else NULL
+        # The fallback without SIMPLE cannot hold a moderator at a value, so
+        # it would draw a plot that ignores `at()`
+        if (is.null(simple_groups) && length(at_filter) > 0) throw_error(c(
+            "Unable to select out conditional effects for {.fn at}.",
+            i = "No SIMPLE output for {.field {out}} ~ {.field {pre}} | {.field {mod}} has the values given in {.fn at}.",
+            i = "Check that {.arg simple} in {.fn rblimp} includes those moderators and values."
+        ))
     }
 
     if (!is.null(simple_groups) && length(extra_formula_mods) > 0) {
@@ -818,23 +825,8 @@ parse_simple_groups <- function(model, out, pre, mod, at_filter = list()) {
             (tolower(mod) %in% tolower(p$mods))
     }, logical(1))
 
-    # Apply at() filter: each named moderator must take an allowed value.
-    if (length(at_filter) > 0) {
-        all_simple_mods <- unique(unlist(lapply(parsed, `[[`, "mods")))
-        bad <- setdiff(tolower(names(at_filter)), tolower(all_simple_mods))
-        if (length(bad) > 0) throw_error(c(
-            "Moderators inside {.fn at} are not in the SIMPLE output: {bad}",
-            i = "Available SIMPLE moderators: {all_simple_mods}"
-        ))
-        keep <- keep & vapply(parsed, function(p) {
-            for (nm in names(at_filter)) {
-                idx <- which(tolower(p$mods) == tolower(nm))[1]
-                if (is.na(idx)) return(FALSE)
-                if (!(p$vals[idx] %in% at_filter[[nm]])) return(FALSE)
-            }
-            TRUE
-        }, logical(1))
-    }
+    # Apply at() filter: each named moderator must take an allowed value
+    keep <- apply_at_filter(parsed, keep, at_filter)
 
     if (!any(keep)) return(NULL)
 
@@ -920,23 +912,8 @@ parse_param_groups <- function(model, label, mod, at_filter = list()) {
             (tolower(mod) %in% tolower(p$mods))
     }, logical(1))
 
-    # Apply at() filter: each named moderator must take an allowed value.
-    if (length(at_filter) > 0) {
-        all_mods <- unique(unlist(lapply(parsed, `[[`, "mods")))
-        bad <- setdiff(tolower(names(at_filter)), tolower(all_mods))
-        if (length(bad) > 0) throw_error(c(
-            "Moderators inside {.fn at} are not in the SIMPLE output: {bad}",
-            i = "Available SIMPLE moderators: {all_mods}"
-        ))
-        keep <- keep & vapply(parsed, function(p) {
-            for (nm in names(at_filter)) {
-                idx <- which(tolower(p$mods) == tolower(nm))[1]
-                if (is.na(idx)) return(FALSE)
-                if (!(p$vals[idx] %in% at_filter[[nm]])) return(FALSE)
-            }
-            TRUE
-        }, logical(1))
-    }
+    # Apply at() filter: each named moderator must take an allowed value
+    keep <- apply_at_filter(parsed, keep, at_filter)
 
     if (!any(keep)) return(NULL)
     sel_cols   <- which(keep)

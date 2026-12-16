@@ -227,24 +227,8 @@ simple_plot <- function(formula, model, ci = 0.95, xvals, ...) {
             all(tolower(required_components) %in% tolower(p$mods))
     }, logical(1))
 
-    # Apply `at()` filter: each named moderator must take one of the specified values
-    if (length(at_filter) > 0) {
-        all_mods_in_simple <- unique(unlist(lapply(parsed, `[[`, "mods")))
-        bad <- setdiff(tolower(names(at_filter)),
-                       tolower(all_mods_in_simple))
-        if (length(bad) > 0) throw_error(c(
-            "Moderators inside {.fn at} are not in the SIMPLE output: {bad}",
-            i = "Available SIMPLE moderators: {all_mods_in_simple}"
-        ))
-        keep <- keep & vapply(parsed, function(p) {
-            for (nm in names(at_filter)) {
-                idx <- which(tolower(p$mods) == tolower(nm))[1]
-                if (is.na(idx)) return(FALSE)
-                if (!(p$vals[idx] %in% at_filter[[nm]])) return(FALSE)
-            }
-            TRUE
-        }, logical(1))
-    }
+    # Apply at() filter: each named moderator must take an allowed value
+    keep <- apply_at_filter(parsed, keep, at_filter)
 
     if (!any(keep)) {
         # Diagnose the most specific reason nothing matched, so a missing

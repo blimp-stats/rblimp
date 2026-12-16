@@ -124,23 +124,8 @@ jn_map <- function(formula, model, ci = 0.95, n_grid = 100, ...) {
             all(tolower(c(mod1, mod2)) %in% tolower(p$mods))
     }, logical(1))
 
-    # Apply at() filter
-    if (length(at_filter) > 0) {
-        all_simple_mods <- unique(unlist(lapply(parsed, `[[`, "mods")))
-        bad <- setdiff(tolower(names(at_filter)), tolower(all_simple_mods))
-        if (length(bad) > 0) throw_error(c(
-            "Moderators inside {.fn at} are not in the SIMPLE output: {bad}",
-            i = "Available SIMPLE moderators: {all_simple_mods}"
-        ))
-        keep <- keep & vapply(parsed, function(p) {
-            for (nm in names(at_filter)) {
-                idx <- which(tolower(p$mods) == tolower(nm))[1]
-                if (is.na(idx)) return(FALSE)
-                if (!(p$vals[idx] %in% at_filter[[nm]])) return(FALSE)
-            }
-            TRUE
-        }, logical(1))
-    }
+    # Apply at() filter: each named moderator must take an allowed value
+    keep <- apply_at_filter(parsed, keep, at_filter)
 
     if (!any(keep)) throw_error(c(
         "No SIMPLE rows match the outcome, focal, and both moderators.",

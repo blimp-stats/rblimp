@@ -28,6 +28,8 @@ is_equal <- function(a, b) {
 #' @param ... named arguments where each name is a moderator in the SIMPLE
 #'   command and each value is a single label or a vector of labels
 #'   (e.g., `"Q25"`, `"+1 SD"`, `"0"`, or a parameter name) to keep.
+#'   Each label must be one that SIMPLE evaluated the moderator at; a label that
+#'   is not is an error that lists the moderator's labels.
 #' @returns Calling `at()` outside a formula raises an error; the function only
 #'   has meaning when it appears in a `simple_plot()` or `jn_plot()` formula.
 #' @seealso [`simple_plot`], [`jn_plot`], [`jn_map`], [`join`]
@@ -54,6 +56,43 @@ at <- function(...) {
         "{.fn at} is only valid inside a formula passed to {.fn simple_plot} or {.fn jn_plot}.",
         "i" = "Example: {.code simple_plot(y ~ x | m1 + at(m2 = \"0\"), model)}"
     ))
+}
+
+#' Internal: apply an `at()` filter to parsed SIMPLE columns
+#' `parsed` is a list of parsed SIMPLE column names (each with `mods` and `vals`),
+#' `keep` the columns that already match the outcome, focal and moderators, and
+#' `at_filter` a named list of moderator -> allowed value(s). Stops when `at()` names
+#' a moderator that is not in SIMPLE, or a value that none of the `keep` columns has,
+#' so a mistyped label is an error rather than an empty selection.
+#' @returns `keep`, restricted to the columns that satisfy every `at()` entry
+#' @noRd
+apply_at_filter <- function(parsed, keep, at_filter) {
+    if (length(at_filter) == 0) return(keep)
+    all_mods <- unique(unlist(lapply(parsed, `[[`, "mods")))
+    bad <- setdiff(tolower(names(at_filter)), tolower(all_mods))
+    if (length(bad) > 0) throw_error(c(
+        "Moderators inside {.fn at} are not in the SIMPLE output: {bad}",
+        i = "Available SIMPLE moderators: {all_mods}"
+    ))
+    # Value of moderator `nm` in parsed column `p` (NA when it has none)
+    mod_value <- function(p, nm) p$vals[which(tolower(p$mods) == tolower(nm))[1]]
+    # Check each requested value against those of the matching columns
+    if (any(keep)) for (nm in names(at_filter)) {
+        avail <- unique(stats::na.omit(vapply(parsed[keep], mod_value, character(1), nm = nm)))
+        if (length(avail) == 0) next
+        missing <- setdiff(at_filter[[nm]], avail)
+        if (length(missing) > 0) throw_error(c(
+            "Not in the SIMPLE output for {.field {nm}} in {.fn at}: {.val {missing}}",
+            i = "Values of {.field {nm}} in SIMPLE: {.val {avail}}"
+        ))
+    }
+    keep & vapply(parsed, function(p) {
+        for (nm in names(at_filter)) {
+            v <- mod_value(p, nm)
+            if (is.na(v) || !(v %in% at_filter[[nm]])) return(FALSE)
+        }
+        TRUE
+    }, logical(1))
 }
 
 #' Marker for bundling multiple SIMPLE moderators into one compound moderator

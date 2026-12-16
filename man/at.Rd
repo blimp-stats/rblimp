@@ -9,7 +9,9 @@ at(...)
 \arguments{
 \item{...}{named arguments where each name is a moderator in the SIMPLE
 command and each value is a single label or a vector of labels
-(e.g., \code{"Q25"}, \code{"+1 SD"}, \code{"0"}, or a parameter name) to keep.}
+(e.g., \code{"Q25"}, \code{"+1 SD"}, \code{"0"}, or a parameter name) to keep.
+Each label must be one that SIMPLE evaluated the moderator at; a label that
+is not is an error that lists the moderator's labels.}
 }
 \value{
 Calling \code{at()} outside a formula raises an error; the function only
