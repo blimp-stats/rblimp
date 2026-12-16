@@ -10,7 +10,10 @@ posterior_plot(model, selector, ...)
 \item{model}{an \code{\link{blimp_obj}}.}
 
 \item{selector}{a name of a variable, a name of a parameter, a number of a parameter,
-or a combination of any of them. If left empty, a plot of all parameters will be returned. See Examples.}
+or a combination of any of them. A parameter's name is the one printed in the output
+(e.g., \code{'y ~ x1'}) or its column name in the \code{iterations} slot (e.g., \code{'y.regressed on.x1'}).
+Part of a name also works when it matches only one parameter.
+If left empty, a plot of all parameters will be returned. See Examples.}
 
 \item{...}{arguments passed to internally called \code{\link[ggplot2:facet_wrap]{ggplot2::facet_wrap}} when used.}
 }
