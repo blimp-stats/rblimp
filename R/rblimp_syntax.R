@@ -19,6 +19,7 @@ rblimp_syntax <- function(
         parameters,
         clusterid,
         timeid,
+        spline,
         weight,
         ordinal,
         nominal,
@@ -162,6 +163,18 @@ rblimp_syntax <- function(
         fixed <- parse_formula(fixed)
     }
 
+    ## parse spline: a name is the prefix of the variables it makes,
+    ## so `c(s = 'tprs(x1, 8)')` is written as `s = tprs(x1, 8)`
+    if (!missing(spline)) {
+        spline_names <- names(spline)
+        spline <- vapply(spline, paste0, character(1), collapse = '; ')
+        if (!is.null(spline_names)) {
+            named <- nzchar(spline_names)
+            spline[named] <- paste0(spline_names[named], " = ", spline[named])
+        }
+        spline <- unname(spline)
+    }
+
     # Build syntax file
     if (is_simulation) {
         variables_list <- data$variables
@@ -175,7 +188,7 @@ rblimp_syntax <- function(
         thin, nimps, latent, randomeffect, clusterid, timeid, weight,
         ordinal, nominal, count, center, parameters, chains,
         simple, waldtest, options, output, save, transform, dropout, filter,
-        fixed
+        fixed, spline
     )
 
     # If simulation, replace DATA with SIMULATE and reorder
@@ -288,7 +301,8 @@ make_syntax <- function(datapath,
                         transform,
                         dropout,
                         filter,
-                        fixed) {
+                        fixed,
+                        spline) {
     inputfile <- list()
     if (!missing(datapath)) inputfile$data   <- parse_cmd(datapath)
     if (!missing(variables)) {
@@ -304,6 +318,7 @@ make_syntax <- function(datapath,
     inputfile$missing <- parse_cmd("NA")
     if (!missing(clusterid)) inputfile$clusterid <- parse_cmd(clusterid)
     if (!missing(timeid))    inputfile$timeid    <- parse_cmd(timeid)
+    if (!missing(spline))    inputfile$spline    <- parse_cmd(spline, collapse = ";\n")
     if (!missing(weight))    inputfile$weight    <- parse_cmd(weight)
     if (!missing(latent))   inputfile$latent <- parse_cmd(latent)
     if (!missing(randomeffect)) inputfile$randomeffect <- parse_cmd(randomeffect)

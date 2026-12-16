@@ -19,6 +19,9 @@
 #' @param parameters a character string or vector/list of character strings. Specifies Blimp's MODEL command. See details.
 #' @param clusterid a character string, formula, or vector/list of character strings. Specifies Blimp's CLUSTERID command. See details.
 #' @param timeid a character string, formula, or vector/list of character strings. Specifies Blimp's TIMEID command. See details.
+#' @param spline a character string or vector/list of character strings. Specifies Blimp's SPLINE command,
+#' which creates the variables for a penalized spline (e.g., `'s = tprs(x1, 8)'` makes `s1` to `s8`).
+#' Names give the prefix, so `c(s = 'tprs(x1, 8)')` is the same. See details.
 #' @param weight a character string, formula, or vector/list of character strings. Specifies Blimp's WEIGHT command. See details.
 #' @param ordinal a character string, formula, or vector/list of character strings. Specifies Blimp's ORDINAL command. See details.
 #' @param nominal a character string, formula, or vector/list of character strings. Specifies Blimp's NOMINAL command. See details.
@@ -66,6 +69,13 @@
 #' two variables as ordinal the formula would be: `~ x1 + x2`. Finally, this can also be
 #' used to specify centering and latent variables. For example, to center `x1` and `x2`
 #' within cluster we can specify: `cwc ~ x1 + x2`.
+#'
+#' The `spline` input creates the variables for a penalized spline. For example,
+#' `spline = 's = tprs(x1, 8)'` makes `s1` to `s8`, which are then used in the `model`
+#' along with `x1`, and their slopes are given a shared prior in `parameters`.
+#' The spline types are `tprs`, `knot_tps`, `pspline` and `osullivan`.
+#' Several splines go in a vector or list, either written out, `c('s = tprs(x1, 8)', 'r = pspline(x2)')`,
+#' or with names as the prefixes, `c(s = 'tprs(x1, 8)', r = 'pspline(x2)')`.
 #'
 #' Running `rblimp` will also check if blimp is up to date.
 #' See details in [`rblimp_source`] for more information.
@@ -135,6 +145,7 @@ rblimp <- function(model,
                    parameters,
                    clusterid,
                    timeid,
+                   spline,
                    weight,
                    ordinal,
                    nominal,
@@ -290,6 +301,7 @@ rblimp <- function(model,
         parameters,
         clusterid,
         timeid,
+        spline,
         weight,
         ordinal,
         nominal,

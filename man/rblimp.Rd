@@ -19,6 +19,7 @@ rblimp(
   parameters,
   clusterid,
   timeid,
+  spline,
   weight,
   ordinal,
   nominal,
@@ -74,6 +75,7 @@ rblimp_syntax(
   parameters,
   clusterid,
   timeid,
+  spline,
   weight,
   ordinal,
   nominal,
@@ -117,6 +119,10 @@ If a SIMULATE object (created with \code{\link[=SIMULATE]{SIMULATE()}}), Blimp w
 \item{clusterid}{a character string, formula, or vector/list of character strings. Specifies Blimp's CLUSTERID command. See details.}
 
 \item{timeid}{a character string, formula, or vector/list of character strings. Specifies Blimp's TIMEID command. See details.}
+
+\item{spline}{a character string or vector/list of character strings. Specifies Blimp's SPLINE command,
+which creates the variables for a penalized spline (e.g., \code{'s = tprs(x1, 8)'} makes \code{s1} to \code{s8}).
+Names give the prefix, so \code{c(s = 'tprs(x1, 8)')} is the same. See details.}
 
 \item{weight}{a character string, formula, or vector/list of character strings. Specifies Blimp's WEIGHT command. See details.}
 
@@ -196,6 +202,13 @@ Similarly, \code{+} can be used to specify multiple variables. For example, to s
 two variables as ordinal the formula would be: \code{~ x1 + x2}. Finally, this can also be
 used to specify centering and latent variables. For example, to center \code{x1} and \code{x2}
 within cluster we can specify: \code{cwc ~ x1 + x2}.
+
+The \code{spline} input creates the variables for a penalized spline. For example,
+\code{spline = 's = tprs(x1, 8)'} makes \code{s1} to \code{s8}, which are then used in the \code{model}
+along with \code{x1}, and their slopes are given a shared prior in \code{parameters}.
+The spline types are \code{tprs}, \code{knot_tps}, \code{pspline} and \code{osullivan}.
+Several splines go in a vector or list, either written out, \code{c('s = tprs(x1, 8)', 'r = pspline(x2)')},
+or with names as the prefixes, \code{c(s = 'tprs(x1, 8)', r = 'pspline(x2)')}.
 
 Running \code{rblimp} will also check if blimp is up to date.
 See details in \code{\link{rblimp_source}} for more information.
