@@ -277,7 +277,7 @@ build_probability <- function(model, variable, x, group = NULL, observed = FALSE
             variable, x, if (is.null(group)) "" else paste(" |", group)
         ),
         subtitle = if (length(subtitle)) paste(subtitle, collapse = "\n"),
-        x_label = var_label(col),
+        x_label = var_label(col, model),
         y_label = if (!show_observed) "Predicted Probability" else if (show_predicted) "Probability" else "Observed Proportion",
         legend_title = if (is.null(group)) paste(variable, "Category") else group
     ))

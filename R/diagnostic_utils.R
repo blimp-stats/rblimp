@@ -258,6 +258,35 @@ diag_term_expr <- function(term) {
     tryCatch(parse(text = s, keep.source = FALSE)[[1]], error = \(e) NULL)
 }
 
+#' Internal function to list the predicted probability columns
+#' Blimp names them after the outcome: `<dv>.<category>.probability` (ordinal),
+#' `<dummy code>.probability` (nominal), and `<dv>.missing.probability` (a missingness
+#' model). A category that is not a whole number is written with six decimals. A variable
+#' in the data can end in `.probability` too, so the exact names are looked up.
+#' @noRd
+probability_columns <- function(model) {
+    data <- model@imputations[[1]]
+    ordinal <- unlist(lapply(intersect(diag_discrete_vars(model, "ordinal"), names(data)), \(v) {
+        k <- category_values(list(as_codes(data[[v]], column_levels(model, v))))
+        paste0(v, ".", ifelse(k == round(k), sprintf("%.0f", k), sprintf("%.6f", k)))
+    }))
+    outcomes <- attr(model@iterations, "outcome_name")
+    outcomes <- c(ordinal, nominal_dummies(model)$name, outcomes[endsWith(outcomes, ".missing")])
+    intersect(names(data), paste0(outcomes, ".probability"))
+}
+
+#' Internal function to list the columns of quantities the model implies
+#' Residuals, latent variables, predicted probabilities, and Yeo-Johnson transformed
+#' outcomes. Blimp allows no variable name to end in `.residual` or `.latent`.
+#' @noRd
+implied_columns <- function(model) {
+    cols <- names(model@imputations[[1]])
+    outcomes <- unique(attr(model@iterations, "outcome_name"))
+    transformed <- vapply(outcomes[startsWith(outcomes, "yjt(")], \(x) diag_outcome_base(x)$base, "")
+    cols[endsWith(cols, ".residual") | endsWith(cols, ".latent") |
+             cols %in% c(probability_columns(model), paste0(transformed, ".yjt"))]
+}
+
 #' Internal function to resolve a variable name from a term to a data column
 #' In order: an exact column; a dummy code in `dummies` ([nominal_dummies()], maps to its
 #' variable); `<name>.latent`.
@@ -745,7 +774,7 @@ outlier_labels <- function(df, value_col, threshold, max_labels, two_sided = FAL
 
 #' Internal function for reader-friendly variable labels
 #' @noRd
-var_label <- function(var) {
+var_label <- function(var, model) {
     if (grepl("\\[.+\\]$", var)) {
         if (grepl("\\$", var)) return(paste(sub("^(.+)\\$(.+)\\[.+\\]$", "\\1 ~ \\2", var), "Random Slope"))
         if (grepl("\\.mean\\[.+\\]$", var)) return(paste(sub("\\.mean\\[.+\\]$", "", var), "Latent Mean"))
@@ -756,7 +785,7 @@ var_label <- function(var) {
         probability = "Predicted Probability", yjt = "Yeo-Johnson Transformed"
     )
     suffix <- sub("^.*\\.", "", var)
-    if (!grepl(".", var, fixed = TRUE) || !suffix %in% names(suffix_map)) return(var)
+    if (!suffix %in% names(suffix_map) || !var %in% implied_columns(model)) return(var)
     paste(sub("\\.[^.]*$", "", var), suffix_map[[suffix]])
 }
 

@@ -75,7 +75,7 @@ distribution_plot <- function(model, variable, bins = 30, discrete_max_unique = 
     force_integer <- is_discrete(raw, variable %in% diag_discrete_vars(model), discrete_max_unique)
 
     # Title
-    title_var <- var_label(variable)
+    title_var <- var_label(variable, model)
     title <- if (vals$kind == "mixed") {
         sprintf("Observed vs. Imputed Distributions: %s (%.1f%% imputed)", title_var, vals$pct_imp)
     } else {
@@ -228,7 +228,7 @@ qq_plot <- function(model, variable, discrete_max_unique = 5L) {
     }))
     draw_qq(list(
         points = df, lim = max(abs(c(df$theoretical, df$sample))), n_imps = length(completed),
-        title = sprintf("Normal Q-Q: %s", var_label(variable)), y_label = paste("Standardized", var_label(variable))
+        title = sprintf("Normal Q-Q: %s", var_label(variable, model)), y_label = paste("Standardized", var_label(variable, model))
     ))
 }
 
@@ -253,7 +253,7 @@ draw_qq <- function(d) {
 #' Internal function giving why a Q-Q plot is not drawn (NULL when it is)
 #' @noRd
 qq_omitted <- function(model, variable) {
-    if (grepl("\\.probability$", variable)) {
+    if (variable %in% probability_columns(model)) {
         return("Predicted probabilities are bounded in [0, 1], so a normal Q-Q bends by construction.")
     }
     if (grepl("\\.residual$", variable)) {
@@ -286,7 +286,7 @@ distribution_values <- function(model, variable) {
     }
 
     # Model-implied quantities: every value varies across imputations
-    if (grepl("\\.(residual|latent|probability|yjt)$", variable)) {
+    if (variable %in% implied_columns(model)) {
         completed <- lapply(model@imputations, \(d) as_codes(d[[variable]], lv))
         return(finite_values("implied", numeric(0), unlist(completed, use.names = FALSE), variable, completed))
     }

@@ -845,9 +845,10 @@ setMethod(
 setMethod(
     "predict", "blimp_obj",
     function(object, ...) {
+        if (length(object@imputations) == 0) return(list())
+        probability <- probability_columns(object)
         lapply(object@imputations, \(x) {
-            x[, endsWith(names(x), ".predicted") |
-                  endsWith(names(x), ".probability"), drop = FALSE]
+            x[, endsWith(names(x), ".predicted") | names(x) %in% probability, drop = FALSE]
         })
     }
 )

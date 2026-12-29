@@ -266,11 +266,8 @@ distribution_vars <- function(model) {
     model_vars <- c(model_vars, dummies$variable[dummies$name %in% model_vars])
     raw <- cols[cols %in% model_vars & cols %in% names(model@variance_imp) & !grepl("\\[.+\\]$", cols)]
 
-    implied <- grep("\\.(residual|latent|probability|yjt)$", cols, value = TRUE)
-    implied <- implied[!grepl("\\[.+\\]$", implied)]
-
     level2 <- grep("\\[.+\\]$", cols, value = TRUE)
-    unique(c(raw, implied, level2))
+    unique(c(raw, implied_columns(model), level2))
 }
 
 # Methods for plot lists =====================================================

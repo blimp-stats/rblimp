@@ -189,7 +189,7 @@ resid_vs_predicted <- function(imp_list, outcome, se, status) {
         "Residuals against predicted values are not plotted for count outcomes.",
         "i" = "Use {.code x = \"#case\"} or a predictor for Pearson residuals."
     ))
-    if (outcome$type == "nominal") return(binned_plot(imp_list, outcome, "#predicted"))
+    if (outcome$type == "nominal") return(binned_plot(model, imp_list, outcome, "#predicted"))
 
     xy_list <- lapply(imp_list, \(d) data.frame(x = d[[outcome$predicted]], y = d[[outcome$residual]], status = status))
     panel <- list(name = "Predicted", xy_list = xy_list, discrete = FALSE)
@@ -244,7 +244,7 @@ resid_vs_predictors <- function(model, imp_list, outcome, x, se, index_threshold
         }, TRUE)
         levels <- lapply(cols, \(col) column_levels(model, col))
         names(levels) <- cols
-        return(binned_plot(imp_list, outcome, cols, discrete, levels))
+        return(binned_plot(model, imp_list, outcome, cols, discrete, levels))
     }
 
     # Build one panel per predictor
@@ -264,7 +264,7 @@ resid_vs_predictors <- function(model, imp_list, outcome, x, se, index_threshold
         is_declared <- declared(name) || is.factor(raw) || is.character(raw) || is.logical(raw)
         xfun <- \(d) d[[col]]
         # Level-1 predictors are labeled by their model name; level-2 columns describe themselves
-        x_label <- if (outcome$level == 1L) name else var_label(col)
+        x_label <- if (outcome$level == 1L) name else var_label(col, model)
         center_col <- paste0(name, ".mean[", outcome$cluster, "]")
         # Blimp saves an ordinal or nominal predictor's group mean on the latent scale, not
         # the scale it centers with, so only continuous predictors are centered here
@@ -298,7 +298,7 @@ resid_vs_predictors <- function(model, imp_list, outcome, x, se, index_threshold
 
     if (se && all(vapply(panels, \(p) p$discrete, TRUE))) inform_no_se()
     if (outcome$level == 2L) {
-        y_label <- var_label(outcome$name)
+        y_label <- var_label(outcome$name, model)
         title <- sprintf("%s vs. %s", y_label, paste(vapply(panels, \(p) p$name, ""), collapse = ", "))
         thresholds <- NULL
     } else if (outcome$type == "count") {
@@ -444,7 +444,7 @@ resid_index <- function(model, imp_list, outcome, index_thresholds, max_labels, 
         df <- do.call(rbind, lapply(per_imp, \(d) data.frame(
             case = match(d$id, ids), z = (d$r - mean(d$r, na.rm = TRUE)) / s, label = d$id, status = "Imputed"
         )))
-        title <- sprintf("Standardized Residual Index: %s", var_label(outcome$name))
+        title <- sprintf("Standardized Residual Index: %s", var_label(outcome$name, model))
         x_label <- "Cluster Number"
         y_label <- "Standardized Level-2 Residual"
     } else if (outcome$type == "count") {
@@ -599,7 +599,7 @@ draw_cluster <- function(d) {
 #' pooled values and the per-imputation bin means are averaged. A panel for each
 #' non-reference category. No standard-error bands.
 #' @noRd
-binned_plot <- function(imp_list, outcome, x, discrete = logical(0), levels = list()) {
+binned_plot <- function(model, imp_list, outcome, x, discrete = logical(0), levels = list()) {
     parent <- if (is.null(outcome$category_of)) outcome$name else outcome$category_of
     if (!parent %in% names(imp_list[[1]])) throw_error("Column {.val {parent}} not found in the imputations.")
     rows <- list()
@@ -614,7 +614,7 @@ binned_plot <- function(imp_list, outcome, x, discrete = logical(0), levels = li
             })
             n_keep <- nrow(xy_list[[1]])
             if (n_keep < binned_min_cases) next
-            panel_x <- if (by_pred) "Mean Predicted Probability" else var_label(xc)
+            panel_x <- if (by_pred) "Mean Predicted Probability" else var_label(xc, model)
             panel_k <- sprintf("%s.%d", parent, as.integer(k))
             if (!by_pred && isTRUE(discrete[xc])) {
                 per_imp <- lapply(xy_list, \(d) {
