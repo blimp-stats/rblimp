@@ -707,6 +707,19 @@ read_influence <- function(file) {
     out
 }
 
+#' Internal function for the names of a variable's parameters as `summary()` prints them
+#' The variable at the start of each row name is replaced by an indent.
+#' @noRd
+parameter_labels <- function(names, variable) {
+    own <- startsWith(tolower(names), paste0(tolower(variable), " "))
+    names[own] <- paste0("   ", substring(names[own], nchar(variable) + 2L))
+    names <- gsub(' ~', '', names)
+    names <- gsub(' R2:', '', names)
+    names <- gsub('\\(standardized\\)', '', names)
+    names <- gsub('residual variance', 'Residual Var.', names)
+    gsub('residual SD', 'Residual SD', names)
+}
+
 #' Calculate maximum parameter name width across multiple variables for alignment
 #' 
 #' @description
@@ -744,13 +757,7 @@ calculate_max_par_width <- function(object, variables) {
             est <- object@estimates[sel, , drop = FALSE]
             
             # Apply identical cleaning logic as summary method
-            clean_names <- rownames(est)
-            clean_names <- gsub(paste0(variable, ' '), '   ', clean_names)
-            clean_names <- gsub(' ~', '', clean_names)
-            clean_names <- gsub(' R2:', '', clean_names)
-            clean_names <- gsub('\\(standardized\\)', '', clean_names)
-            clean_names <- gsub('residual variance', 'Residual Var.', clean_names)
-            clean_names <- gsub('residual SD', 'Residual SD', clean_names)
+            clean_names <- parameter_labels(rownames(est), variable)
             
             # Add extra prefix spacing for correlation/covariance models
             # This ensures alignment with main variable parameters like "   Intercept"

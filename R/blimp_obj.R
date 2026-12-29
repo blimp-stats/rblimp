@@ -451,12 +451,7 @@ setMethod(
         est <- object@estimates[sel, , drop = FALSE]
 
         # Clean up row names
-        rownames(est) <- gsub(paste0(variable, ' '), '   ', rownames(est))
-        rownames(est) <- gsub(' ~', '', rownames(est))
-        rownames(est) <- gsub(' R2:', '', rownames(est))
-        rownames(est) <- gsub('\\(standardized\\)', '', rownames(est))
-        rownames(est) <- gsub('residual variance', 'Residual Var.', rownames(est))
-        rownames(est) <- gsub('residual SD', 'Residual SD', rownames(est))
+        rownames(est) <- parameter_labels(rownames(est), variable)
 
         # Add extra prefix spacing for correlation/covariance models to align with main variables
         # This ensures "Cov( x, z )" aligns with "   Intercept" from main models

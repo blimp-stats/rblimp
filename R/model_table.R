@@ -290,13 +290,7 @@ create_variable_table <- function(object, variable, digits, show_neff) {
     est <- object@estimates[sel, , drop = FALSE]
     
     # Clean up row names using the same logic as summary()
-    clean_names <- rownames(est)
-    clean_names <- gsub(paste0(variable, ' '), '   ', clean_names)
-    clean_names <- gsub(' ~', '', clean_names)
-    clean_names <- gsub(' R2:', '', clean_names)
-    clean_names <- gsub('\\(standardized\\)', '', clean_names)
-    clean_names <- gsub('residual variance', 'Residual Var.', clean_names)
-    clean_names <- gsub('residual SD', 'Residual SD', clean_names)
+    clean_names <- parameter_labels(rownames(est), variable)
     
     # Remove leading spaces for table display
     clean_names <- trimws(clean_names)
