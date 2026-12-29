@@ -139,19 +139,23 @@ on every term (divisor N - 1), with higher-level variables repeated for each
 record, as in Blimp's variance functions. Group mean centered predictors
 enter as deviations from their latent group means, grand mean centered
 predictors as deviations from Blimp's grand means (their means in each
-imputed data set when Blimp treats them as fixed), and other predictors as
-they are.
+imputed data set when Blimp treats them as fixed or they are categorical),
+and other predictors as they are. The latent group means of an ordinal or
+nominal predictor are first put on its observed scale (its expected value or
+category probabilities), as Blimp does.
 
 Without saved imputations, the moments come from the average imputation,
 and the variance of each record's values across imputations is added back
 from the variance of the imputations. This recovers the variances of the
 terms and the covariances among terms that share an imputed or latent
-value, but not the covariance, within a record, between the imputed or
-latent values of different variables, so the function warns that the result
+value (such as a group mean centered predictor and its cluster mean), but
+not the covariance, within a record, between the imputed or latent values
+of different variables, so the function warns that the result
 is an approximation (no warning when nothing varies across imputations, as
 with complete predictors that are not group mean centered). A term that
-multiplies or otherwise combines imputed or latent values stops with an
-error asking for \code{nimps}.
+multiplies or otherwise combines imputed or latent values, or uses the
+latent group means of an ordinal or nominal predictor, stops with an error
+asking for \code{nimps}.
 }
 
 \examples{

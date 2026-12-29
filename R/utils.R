@@ -1091,26 +1091,136 @@ imputed_values <- function(model, column) {
     spread_values(average[rows], model@variance_imp[[column]][rows])
 }
 
-#' Internal function for the expected value of an ordinal variable given its latent mean
-#' Blimp centers a group-mean centered ordinal variable at this value, not at the
-#' latent cluster mean it saves: `E(x | mean) = c[K] - sum((c[k + 1] - c[k]) *
-#' pnorm((tau[k] - mean) / sigma))`, with the category values `c`, the thresholds `tau`
-#' (their estimates), and the level-1 residual SD `sigma`. Returns `NULL` when the
-#' thresholds do not match the categories (thresholds that differ by group, say).
+#' Internal function to list the latent group means of the categorical variables in `cols`
+#' One element for each variable and cluster level: the columns of its means and of its
+#' latent responses. A nominal variable has one of each for every dummy code
+#' (`x.2.mean[cluster]`, `x.2.latent`).
 #' @noRd
-ordinal_mean_link <- function(model, x) {
-    estimate <- model@estimates[, "Estimate"]
-    values <- sort(unique(model@average_imp[[x]]))
-    tau <- unname(estimate[paste(x, "Threshold", seq_len(length(values) - 1))])
-    if (length(values) < 2 || anyNA(tau)) return(NULL)
-    if (sum(startsWith(names(estimate), paste0(x, " Threshold "))) != length(tau)) return(NULL)
-    sigma <- sqrt(unname(estimate[paste(x, "level-1 residual variance")]))
-    if (is.na(sigma)) sigma <- 1
-    \(mean) {
-        out <- rep(values[length(values)], length(mean))
-        for (k in seq_along(tau)) out <- out - (values[k + 1] - values[k]) * stats::pnorm((tau[k] - mean) / sigma)
-        out
+categorical_means <- function(model, cols) {
+    means <- grep("\\.mean\\[.+\\]$", cols, value = TRUE)
+    base <- sub("\\.mean\\[.+\\]$", "", means)
+    level <- substring(means, nchar(base) + 1L)
+    out <- lapply(which(base %in% diag_discrete_vars(model, "ordinal")), \(i) {
+        list(variable = base[i], nominal = FALSE, mean = means[i], latent = paste0(base[i], ".latent"))
+    })
+    for (v in diag_discrete_vars(model, "nominal")) {
+        own <- startsWith(base, paste0(v, ".")) & grepl("^[0-9]+$", substring(base, nchar(v) + 2L))
+        for (l in unique(level[own])) {
+            use <- own & level == l
+            out[[length(out) + 1L]] <- list(
+                variable = v, nominal = TRUE, mean = means[use], latent = paste0(base[use], ".latent")
+            )
+        }
     }
+    out
+}
+
+#' Internal function to put the latent group means of categorical variables on the observed scale
+#' Blimp saves these means on the latent response scale, but centers at, and predicts from,
+#' the expected value (ordinal) or category probabilities (nominal) given the latent mean.
+#' The responses vary around the mean with everything below its level, so their variance is
+#' taken from the saved latent responses, not from the residual variance.
+#'
+#' `frames` are the saved imputations, each converted at the thresholds of its iteration, or
+#' the average imputation, converted at the threshold estimates.
+#' @noRd
+observed_means <- function(model, frames, variables) {
+    estimate <- model@estimates[, "Estimate"]
+    draws <- if (length(model@imputations)) imputation_draws(model)
+    for (set in categorical_means(model, names(frames[[1]]))) {
+        v <- set$variable
+        if (!v %in% variables) next
+        values <- sort(unique(frames[[1]][[v]]))
+        labels <- paste(v, "Threshold", seq_len(length(values) - 1))
+        # listed twice, with the same values, when the variable has its own equation
+        thresholds <- unique(names(estimate)[startsWith(names(estimate), paste0(v, " Threshold "))])
+        if (!all(set$latent %in% names(frames[[1]])) || !(set$nominal || setequal(thresholds, labels))) throw_error(c(
+            "Cannot put the latent group means of {.val {v}} on the observed scale.",
+            "i" = "This needs its saved latent responses and one set of thresholds."
+        ))
+        for (m in seq_along(frames)) {
+            mean <- as.matrix(frames[[m]][set$mean])
+            variance <- crossprod(as.matrix(frames[[m]][set$latent]) - mean) / nrow(mean)
+            frames[[m]][set$mean] <- if (set$nominal) nominal_expected(mean, variance) else {
+                tau <- if (is.null(draws)) estimate[labels] else unlist(model@iterations[draws[m], match(labels, names(estimate))])
+                ordinal_expected(mean, variance, unname(tau), values)
+            }
+        }
+    }
+    frames
+}
+
+#' Internal function for the expected value of an ordinal variable given its latent mean
+#' `c[K] - sum((c[k + 1] - c[k]) * pnorm((tau[k] - mean) / sd))`, with the category values
+#' `c` and the thresholds `tau`.
+#' @noRd
+ordinal_expected <- function(mean, variance, tau, values) {
+    out <- matrix(values[length(values)], nrow(mean), 1)
+    for (k in seq_along(tau)) {
+        out <- out - (values[k + 1] - values[k]) * stats::pnorm((tau[k] - mean) / sqrt(variance[1]))
+    }
+    out
+}
+
+#' Internal function for the category probabilities of a nominal variable given its latent means
+#' A category is chosen when its latent response is above zero (the reference category) and
+#' above the other responses. One column for each dummy code.
+#' @noRd
+nominal_expected <- function(mean, variance) {
+    key <- do.call(paste, as.data.frame(mean))
+    first <- !duplicated(key)
+    d <- ncol(mean)
+    out <- vapply(seq_len(d), \(k) {
+        contrast <- -diag(d)
+        contrast[, k] <- 1
+        contrast[k, -k] <- 0
+        normal_orthant(mean[first, , drop = FALSE] %*% t(contrast), contrast %*% variance %*% t(contrast))
+    }, numeric(sum(first)))
+    matrix(out, ncol = d)[match(key, key[first]), , drop = FALSE]
+}
+
+#' Internal function for the probability that every column of a multivariate normal is positive
+#' `mean` has one row for each distribution. Conditions on one variable at a time (the
+#' Geweke-Hajivassiliou-Keane method) at `n` evenly spread points instead of random draws.
+#' @noRd
+normal_orthant <- function(mean, variance, n = 199L) {
+    d <- ncol(mean)
+    if (d == 1L) return(stats::pnorm(mean[, 1] / sqrt(variance[1])))
+    L <- t(chol(variance))
+    u <- even_points(n, d - 1L)
+    out <- numeric(nrow(mean))
+    for (i in seq_len(n)) {
+        e <- matrix(0, nrow(mean), d - 1L)
+        p <- 1
+        for (j in seq_len(d)) {
+            before <- seq_len(j - 1L)
+            pj <- stats::pnorm((mean[, j] - drop(e[, before, drop = FALSE] %*% L[j, before])) / L[j, j])
+            p <- p * pj
+            if (j < d) e[, j] <- stats::qnorm(pmax(pj * u[i, j], 1e-300))
+        }
+        out <- out + p
+    }
+    out / n
+}
+
+#' Internal function for `n` evenly spread points in the unit cube of dimension `d`
+#' (evenly spaced in the first dimension, van der Corput sequences in the others)
+#' @noRd
+even_points <- function(n, d) {
+    prime <- c(3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97)
+    out <- matrix((seq_len(n) - 0.5) / n, n, d)
+    for (j in seq_len(d)[-1]) {
+        i <- seq_len(n)
+        x <- numeric(n)
+        f <- 1
+        while (any(i > 0)) {
+            f <- f / prime[j - 1L]
+            x <- x + f * (i %% prime[j - 1L])
+            i <- i %/% prime[j - 1L]
+        }
+        out[, j] <- x
+    }
+    out
 }
 
 #' Internal function to obtain a group-mean centered variable as the model uses it
@@ -1121,7 +1231,7 @@ ordinal_mean_link <- function(model, x) {
 #'
 #' The cluster mean is the latent mean Blimp saves (`x.mean[cluster]`, the lowest level
 #' that has one), put on the variable's own scale for an ordinal variable
-#' ([ordinal_mean_link()]), or the observed mean for a variable Blimp treats as fixed.
+#' ([observed_means()]), or the observed mean for a variable Blimp treats as fixed.
 #' The deviations are taken within each saved imputation and stacked. When only the
 #' average imputation is saved, a continuous variable's deviations are rebuilt with
 #' [spread_values()], from the variance of each case's deviation across imputations:
@@ -1137,14 +1247,12 @@ group_centered_values <- function(model, name) {
     if (length(x) != 1 || !is.numeric(average[[x]]) || !length(ids) || !all(ids %in% cols)) return(NULL)
     if (x %in% diag_discrete_vars(model, "nominal")) return(NULL)
     ordinal <- x %in% diag_discrete_vars(model, "ordinal")
-    link <- if (ordinal) ordinal_mean_link(model, x) else identity
-    if (is.null(link)) return(NULL)
 
     # The level the variable is centered at, and its cluster mean in a data set
     fixed <- tolower(x) %in% tolower(info_names(info_lines(model), "Fixed variables"))
     mean_cols <- paste0(x, ".mean[", ids, "]")
     cluster_mean <- function(d, level) {
-        if (fixed) stats::ave(d[[x]], d[[ids[level]]]) else link(d[[mean_cols[level]]])
+        if (fixed) stats::ave(d[[x]], d[[ids[level]]]) else d[[mean_cols[level]]]
     }
     has_mean <- if (fixed) {
         vapply(seq_along(ids), \(level) any(average[[x]] != cluster_mean(average, level)), logical(1))
@@ -1162,6 +1270,10 @@ group_centered_values <- function(model, name) {
 
     stacked <- !fixed && length(model@imputations) > 0 && is.numeric(model@imputations[[1]][[x]])
     data <- if (stacked) model@imputations else list(average)
+    if (ordinal && !fixed) {
+        data <- tryCatch(observed_means(model, lapply(data, as.data.frame), x), error = \(e) NULL)
+        if (is.null(data)) return(NULL)
+    }
     deviation <- unlist(lapply(data, \(d) (d[[x]] - cluster_mean(d, level))[rows]), use.names = FALSE)
     if (fixed || stacked || ordinal || !methods::.hasSlot(model, "variance_imp")) return(deviation)
     spread_values(deviation, abs(model@variance_imp[[x]] - model@variance_imp[[mean_cols[level]]])[rows])

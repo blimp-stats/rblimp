@@ -110,19 +110,23 @@
 #' record, as in Blimp's variance functions. Group mean centered predictors
 #' enter as deviations from their latent group means, grand mean centered
 #' predictors as deviations from Blimp's grand means (their means in each
-#' imputed data set when Blimp treats them as fixed), and other predictors as
-#' they are.
+#' imputed data set when Blimp treats them as fixed or they are categorical),
+#' and other predictors as they are. The latent group means of an ordinal or
+#' nominal predictor are first put on its observed scale (its expected value or
+#' category probabilities), as Blimp does.
 #'
 #' Without saved imputations, the moments come from the average imputation,
 #' and the variance of each record's values across imputations is added back
 #' from the variance of the imputations. This recovers the variances of the
 #' terms and the covariances among terms that share an imputed or latent
-#' value, but not the covariance, within a record, between the imputed or
-#' latent values of different variables, so the function warns that the result
+#' value (such as a group mean centered predictor and its cluster mean), but
+#' not the covariance, within a record, between the imputed or latent values
+#' of different variables, so the function warns that the result
 #' is an approximation (no warning when nothing varies across imputations, as
 #' with complete predictors that are not group mean centered). A term that
-#' multiplies or otherwise combines imputed or latent values stops with an
-#' error asking for `nimps`.
+#' multiplies or otherwise combines imputed or latent values, or uses the
+#' latent group means of an ordinal or nominal predictor, stops with an error
+#' asking for `nimps`.
 #'
 #' @param model a [`blimp_obj`] for a single-, two-, or three-level model.
 #' @param outcome a single character string naming the outcome (a level-1
@@ -205,14 +209,14 @@ rsquare <- function(model, outcome, ci = 0.95, digits = 3) {
     )
     if (length(model@imputations) == 0 && NROW(model@variance_imp) == 0) throw_error(c(
         "The model has no saved imputations.",
-        "i" = "Refit the model with {.arg nimps} (e.g., {.code nimps = 20})."
+        "i" = "Refit the model with {.arg nimps}."
     ))
 
     parts <- rsquare_structure(model, outcome)
     v <- rsquare_components(model, parts)
     if (attr(v, "approximate")) cli::cli_warn(c(
         "The model has no saved imputations, so the predictor variances and covariances are approximated from the average imputation.",
-        "i" = "Refit the model with {.arg nimps} (e.g., {.code nimps = 20}) for a better approximation."
+        "i" = "Refit the model with {.arg nimps} for a better approximation."
     ))
 
     ci_p  <- (1 - ci) / 2
@@ -503,7 +507,7 @@ rsquare_structure <- function(model, outcome) {
         fixed = fixed,
         random = random,
         groupmean = rsquare_groupmean(model, clusters, frames[[1]]),
-        grandmean = center_vars(model, "grandmean"),
+        grandmean = rsquare_dummies(model, center_vars(model, "grandmean"), names(frames[[1]])),
         dummies = diag_discrete_vars(model, c("ordinal", "nominal")),
         defined = rsquare_definitions(model)
     )
@@ -613,11 +617,13 @@ rsquare_term_vars <- function(term, defined, seen = character(0)) {
 rsquare_groupmean <- function(model, clusters, data) {
     fixed <- info_names(info_lines(model), "Fixed variables")
     out <- list()
-    for (x in center_vars(model, "groupmean")) {
+    for (x in rsquare_dummies(model, center_vars(model, "groupmean"), names(data))) {
         is_mean <- endsWith(x, ".mean")
         cols <- c(if (!is_mean) x, paste0(x, if (is_mean) "[" else ".mean[", clusters, "]"))
         level <- c(if (!is_mean) 1L, seq_along(clusters) + 1L)
         keep <- cols %in% names(data)
+        # a dummy code is not a column itself
+        if (!is_mean && any(keep[-1])) keep[1] <- TRUE
         if (sum(keep) > 1) {
             out[[cols[keep][1]]] <- list(mean = cols[keep][2], level = level[keep][2])
         } else if (!is_mean && keep[1] && x %in% fixed) {
@@ -627,6 +633,21 @@ rsquare_groupmean <- function(model, clusters, data) {
         )
     }
     out
+}
+
+#' Centered variables with a nominal variable (or its cluster mean) replaced by its dummy
+#' codes, as Blimp names them in the model (`x.2`, `x.2.mean`).
+#' @noRd
+rsquare_dummies <- function(model, vars, cols) {
+    nominal <- diag_discrete_vars(model, "nominal")
+    unlist(lapply(vars, \(x) {
+        base <- sub("\\.mean$", "", x)
+        v <- nominal[tolower(nominal) == tolower(base)]
+        if (!length(v)) return(x)
+        code <- sub("\\.latent$", "", cols[startsWith(cols, paste0(v[1], ".")) & endsWith(cols, ".latent")])
+        code <- code[grepl("^[0-9]+$", substring(code, nchar(v[1]) + 2L))]
+        if (length(code)) paste0(code, if (endsWith(x, ".mean")) ".mean") else x
+    }))
 }
 
 #' Definition variables Blimp lists under DEFINED VARIABLES (e.g.,
@@ -752,6 +773,17 @@ rsquare_components <- function(model, parts) {
     # Predictor moments from each imputation, and the level of each term
     vimp <- if (length(model@imputations) == 0) model@variance_imp
     frames <- rsquare_frames(model)
+    # latent group means of categorical predictors are saved on the latent response scale
+    vars <- unlist(lapply(unlist(exprs), rsquare_term_vars, defined = parts$defined))
+    means <- unlist(lapply(parts$groupmean[names(parts$groupmean) %in% vars], `[[`, "mean"))
+    categorical <- unique(vapply(categorical_means(model, unique(c(vars, means))), `[[`, "", "variable"))
+    if (length(categorical)) {
+        if (!is.null(vimp)) throw_error(c(
+            "The latent group means of the categorical predictor{?s} {.val {categorical}} require saved imputations.",
+            "i" = "Refit the model with {.arg nimps}."
+        ))
+        frames <- observed_means(model, frames, categorical)
+    }
     moments <- lapply(frames, rsquare_moments, parts = parts, exprs = exprs, vimp = vimp)
     # grand mean centered terms are centered at Blimp's grand mean in each iteration
     grand <- rsquare_grand_draws(parts, est_names, iter, exprs, unlist(lapply(rand, `[[`, "slopes")))
@@ -894,6 +926,8 @@ rsquare_grand_cols <- function(x, clusters) {
 #' @noRd
 rsquare_grand_draws <- function(parts, est_names, iter, exprs, slopes) {
     vars <- parts$grandmean
+    # Blimp prints the grand mean of a categorical variable on the latent response scale
+    vars <- vars[!tolower(sub("(\\.[0-9]+)?(\\.mean)?$", "", vars)) %in% tolower(parts$dummies)]
     j <- match(paste(sub("\\.mean$", "", vars), "Grand Mean"), est_names)
     vars <- vars[!is.na(j)]
     cols <- unlist(lapply(vars, rsquare_grand_cols, clusters = parts$clusters))
@@ -933,12 +967,14 @@ rsquare_frame <- function(data, parts, grand = NULL) {
     }
     for (x in names(parts$groupmean)) {
         mcol <- parts$groupmean[[x]]$mean
-        env[[x]] <- data[[x]] - if (is.na(mcol)) {
-            stats::ave(data[[x]], data[[parts$clusters[1]]], FUN = \(z) mean(z, na.rm = TRUE))
+        value <- rsquare_value(x, data, parts$dummies)
+        env[[x]] <- value - if (is.na(mcol)) {
+            stats::ave(value, data[[parts$clusters[1]]], FUN = \(z) mean(z, na.rm = TRUE))
         } else data[[mcol]]
     }
     for (x in parts$grandmean) {
         cols <- rsquare_grand_cols(x, parts$clusters)
+        if (!any(cols %in% names(data)) && !endsWith(x, ".mean")) data[[x]] <- rsquare_value(x, data, parts$dummies)
         cols <- cols[cols %in% names(data)]
         if (!length(cols)) throw_error(
             "Cannot find the grand mean centered variable {.val {x}} in the imputations"
@@ -1009,7 +1045,7 @@ rsquare_factor_var <- function(factor, vimp, parts) {
     vars <- if (is.name(ex)) f else rsquare_term_vars(factor, parts$defined)
     if (any(vapply(vars, \(v) any(col(v) > 0), TRUE))) throw_error(c(
         "{.val {factor}} is computed from imputed or latent values, so its variance cannot be taken from the average imputation.",
-        "i" = "Refit the model with {.arg nimps} (e.g., {.code nimps = 20})."
+        "i" = "Refit the model with {.arg nimps}."
     ))
     col("")
 }
@@ -1017,7 +1053,8 @@ rsquare_factor_var <- function(factor, vimp, parts) {
 #' Covariance of the terms across imputations, averaged over the records, from
 #' the variance of the imputations. A term is a product of factors, at most
 #' one of which varies across imputations; two terms covary when the same
-#' factor varies in both.
+#' factor varies in both, or when both contain the same latent group mean (a
+#' group mean centered variable and its cluster mean).
 #' @noRd
 rsquare_imputation_cov <- function(fac, vals, vimp, parts, ok) {
     K <- length(fac)
@@ -1029,7 +1066,7 @@ rsquare_imputation_cov <- function(fac, vals, vimp, parts, ok) {
         u <- which(vapply(v, \(z) any(z > 0), TRUE))
         if (length(u) > 1) throw_error(c(
             "The term {.val {names(fac)[k]}} is a product of imputed or latent values, so its variance cannot be taken from the average imputation.",
-            "i" = "Refit the model with {.arg nimps} (e.g., {.code nimps = 20})."
+            "i" = "Refit the model with {.arg nimps}."
         ))
         if (!length(u)) next
         varying[k] <- fac[[k]][u]
@@ -1041,6 +1078,21 @@ rsquare_imputation_cov <- function(fac, vals, vimp, parts, ok) {
     for (f in unique(varying[nzchar(varying)])) {
         k <- which(varying == f)
         out[k, k] <- crossprod(weight[, k, drop = FALSE] * sqrt(fvar[[f]][ok])) / (sum(ok) - 1)
+    }
+    # the group mean in a term: a cluster mean, or the mean a variable is centered at, which
+    # enters with a minus sign for an observed value and cancels for an imputed one
+    mean_part <- lapply(varying, \(f) {
+        g <- parts$groupmean[[f]]
+        if (!is.null(g) && !is.na(g$mean)) {
+            imputed <- !is.na(vimp[[f]]) & vimp[[f]] > 1e-12
+            list(col = g$mean, sign = ifelse(imputed, 0, -1)[ok])
+        } else if (grepl("\\.mean\\[.+\\]$", f) && f %in% names(vimp)) list(col = f, sign = 1)
+    })
+    for (a in seq_len(K)) for (b in seq_len(K)) {
+        pa <- mean_part[[a]]
+        pb <- mean_part[[b]]
+        if (varying[a] == varying[b] || is.null(pa) || is.null(pb) || pa$col != pb$col) next
+        out[a, b] <- sum(weight[, a] * weight[, b] * pa$sign * pb$sign * vimp[[pa$col]][ok]) / (sum(ok) - 1)
     }
     out
 }
