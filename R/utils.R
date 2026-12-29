@@ -996,6 +996,21 @@ info_names <- function(lines, label) {
     unique(names[nzchar(names)])
 }
 
+#' Internal function to remove Blimp's own words from the parameter labels it saves
+#' A label is a predictor's name with words around it: `L2 x`, `L2 x, Intercept`, or
+#' `L2 (i), x`. The words are removed only where Blimp writes them, because a predictor's
+#' name can contain them too (`HLM_L2`). No name contains a space.
+#' @noRd
+strip_label_words <- function(label) {
+    # `L2 (standardized)` is a predictor named `L2`
+    label <- sub("^L[23](:| \\(i\\),)? (?!\\(standardized\\)$)", "", label, perl = TRUE)
+    label <- sub("^Grand Mean", "", label)
+    label <- sub("(^| )Residual (Var\\.|SD)$", "", label)
+    # a random intercept with its cluster identifier keeps the identifier (`Intercept[id]`)
+    label <- gsub("(^|, )Intercept\\[", "[", label)
+    sub("(^|, )Intercept( \\(i\\))?$", "", label)
+}
+
 #' Internal function to obtain the nominal variables and their dummy codes
 #' Reads the `Nominal Dummy Codes:` listing (`n = n.2 n.3`, one variable per entry,
 #' continued on following lines). Returns a named list, variable -> dummy code names.

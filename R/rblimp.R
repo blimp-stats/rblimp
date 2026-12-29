@@ -406,12 +406,7 @@ rblimp <- function(model,
     mod_thresh <- thresh_sel & (startsWith(lab$V3, "REF ") | startsWith(lab$V3, "DIF "))
     unmod_thresh <- thresh_sel & !mod_thresh
     lab$V3[unmod_thresh] <- sub("^Tau\\s+", "", lab$V3[unmod_thresh])
-    delete <- c(
-        "Grand Mean", "Variance", "Residual Var.", "L2 Intercept (i)",
-        "L3 Intercept (i)", "L2 (i),", "L3 (i),", "L2: ", "L3: ", "L2", "L3",
-        ", Intercept", "Intercept", "Residual SD"
-    )
-    for (i in seq_along(delete)) lab$V3 <- gsub(delete[i], "", lab$V3, fixed = TRUE)
+    lab$V3 <- strip_label_words(lab$V3)
     # Deal with odds ratio
     lab$V3[lab$V2 == "Odds Ratio" & lab$V3 == ""] <- "intercept"
     lab$V2[lab$V2 == "Odds Ratio"] <- "regressed on (odds ratio)"
@@ -524,12 +519,7 @@ rblimp <- function(model,
     mod_thresh2 <- thresh_sel2 & (startsWith(lab2$V3, "REF ") | startsWith(lab2$V3, "DIF "))
     unmod_thresh2 <- thresh_sel2 & !mod_thresh2
     lab2$V3[unmod_thresh2] <- sub("^Tau\\s+", "", lab2$V3[unmod_thresh2])
-    delete <- c(
-        "Grand Mean", "Variance", "Residual Var.", "L2 Intercept (i)",
-        "L3 Intercept (i)", "L2 (i),", "L3 (i),", "L2: ", "L3: ",
-        "L2", "L3",", Intercept", "Intercept", "Residual SD"
-    )
-    for (i in seq_along(delete)) lab2$V3 <- gsub(delete[i], "", lab2$V3, fixed = TRUE)
+    lab2$V3 <- strip_label_words(lab2$V3)
 
     # Deal with odds ratio
     lab2$V3[lab2$V2 == "Odds Ratio" & lab2$V3 == ""] <- "Intercept"
