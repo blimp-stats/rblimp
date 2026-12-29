@@ -1034,6 +1034,16 @@ strip_label_words <- function(label) {
     sub("(^|, )Intercept( \\(i\\))?$", "", label)
 }
 
+#' Internal function to add the level to predictor model slopes that share a name
+#' A predictor's own model has a slope at each level (`x ~ z (level-1)`, `x ~ z (level-2)`).
+#' `level` is NA for other parameters.
+#' @noRd
+add_slope_level <- function(names, level) {
+    shared <- !is.na(level) & (duplicated(names) | duplicated(names, fromLast = TRUE))
+    names[shared] <- paste0(names[shared], " (", level[shared], ")")
+    names
+}
+
 #' Internal function to obtain the nominal variables and their dummy codes
 #' Reads the `Nominal Dummy Codes:` listing (`n = n.2 n.3`, one variable per entry,
 #' continued on following lines). Returns a named list, variable -> dummy code names.

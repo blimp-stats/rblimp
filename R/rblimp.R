@@ -355,6 +355,8 @@ rblimp <- function(model,
     oname <- lab$V1
     ptype <- lab$V2
     block <- lab$V5
+    # Level of each slope in the predictor models
+    slope_level <- ifelse(startsWith(lab$V2, "Level-") & lab$V3 != "Residual Var.", tolower(lab$V2), NA)
 
     # Handle parameters
     oname[block == '#_parameter'] <- '#_parameter'
@@ -481,6 +483,7 @@ rblimp <- function(model,
     lab_names[endsWith(lab_names, ".")] <- gsub(
         ".{1}$", "", lab_names[endsWith(lab_names, ".")]
     )
+    lab_names <- add_slope_level(lab_names, slope_level)
 
     # Row Name parsing
     lab2$V2[lab2$V2 == "Beta" & lab2$V3 == "Intercept"] <- "~ Intercept"
@@ -601,7 +604,7 @@ rblimp <- function(model,
     output <- list()
     output$estimates <- as.matrix(read.csv(file.path(tmpfolder, "estimates.csv"), header = TRUE))
 
-    rownames(output$estimates) <- trimws(lab_row_names)
+    rownames(output$estimates) <- add_slope_level(trimws(lab_row_names), slope_level)
     colnames(output$estimates) <- gsub('^X', '', colnames(output$estimates))
     colnames(output$estimates) <- gsub('\\.$', '%', colnames(output$estimates))
 
