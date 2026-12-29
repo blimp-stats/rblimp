@@ -811,14 +811,18 @@ print.blimp_std <- function(x, digits = 3, ...) {
 #' @param object A `blimp_obj` object
 #' @param ... Additional arguments (unused)
 #' @return A list of data frames, one per imputation, each containing the
-#'   residual columns from the model.
+#'   residual columns from the model. In a multilevel model these include the
+#'   random intercept (`y[id]`) and random slope (`y$x[id]`) residuals.
 #' @export
 setMethod(
     "residuals", "blimp_obj",
     function(object, ...) {
+        if (length(object@imputations) == 0) return(list())
+        # Level-2 residuals (`y[id]`, `y$x[id]`) are named as Blimp saves them
+        outcomes <- diag_outcomes(object)
+        level2 <- names(outcomes)[vapply(outcomes, \(o) o$level == 2L, TRUE)]
         lapply(object@imputations, \(x) {
-            x[, endsWith(names(x), ".residual") |
-                  (endsWith(names(x), ".") & names(x) != "imp."), drop = FALSE]
+            x[, endsWith(names(x), ".residual") | names(x) %in% level2, drop = FALSE]
         })
     }
 )
@@ -827,7 +831,8 @@ setMethod(
 #' @param object A `blimp_obj` object
 #' @param ... Additional arguments passed to residuals
 #' @return A list of data frames, one per imputation, each containing the
-#'   residual columns from the model.
+#'   residual columns from the model. In a multilevel model these include the
+#'   random intercept (`y[id]`) and random slope (`y$x[id]`) residuals.
 #' @export
 setMethod(
     "resid", "blimp_obj",

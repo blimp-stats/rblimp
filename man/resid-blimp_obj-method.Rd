@@ -13,7 +13,8 @@
 }
 \value{
 A list of data frames, one per imputation, each containing the
-residual columns from the model.
+residual columns from the model. In a multilevel model these include the
+random intercept (\code{y[id]}) and random slope (\code{y$x[id]}) residuals.
 }
 \description{
 Residuals scores from \code{blimp_obj}
