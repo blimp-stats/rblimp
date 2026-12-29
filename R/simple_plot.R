@@ -185,9 +185,7 @@ simple_plot <- function(formula, model, ci = 0.95, xvals, ...) {
     for (bm in names(mod_components)) {
         base <- nominal_dummy_base(mod_components[[bm]], model)
         if (is.null(base) || !is_equal(bm, base)) next
-        nominal_mods[[bm]] <- nominal_categories(
-            mod_components[[bm]], mod_components[[bm]], base, model
-        )
+        nominal_mods[[bm]] <- nominal_categories(mod_components[[bm]], base, model)
     }
     is_compound <- function(bm) length(mod_components[[bm]]) > 1 || !is.null(nominal_mods[[bm]])
 
@@ -405,8 +403,7 @@ simple_plot <- function(formula, model, ci = 0.95, xvals, ...) {
         if (!missing(xvals)) cli::cli_alert_warning(
             "{.arg xvals} is ignored for the nominal focal predictor {.field {focal_base}}."
         )
-        all_dummies <- focal_preds[grepl(paste0('^', tolower(focal_base), '\\.[0-9]+$'), tolower(focal_preds))]
-        cats <- nominal_categories(focal_set, all_dummies, focal_base, model)
+        cats <- nominal_categories(focal_set, focal_base, model)
         rib_data <- do.call('rbind', lapply(split(simple_data, simple_data$.mf), \(s) {
             by_dummy <- split(s, factor(s$.focal_pred, levels = unique(s$.focal_pred)))
             draws <- c(list(by_dummy[[1]]$.b0), lapply(by_dummy, \(d) d$.b0 + d$.b1))

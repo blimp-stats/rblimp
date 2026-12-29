@@ -258,8 +258,7 @@ qq_omitted <- function(model, variable) {
     }
     if (grepl("\\.residual$", variable)) {
         base <- sub("\\.residual$", "", variable)
-        parent <- sub("\\.[0-9]+$", "", base)
-        if (base %in% diag_discrete_vars(model) || parent %in% diag_discrete_vars(model, "nominal")) {
+        if (base %in% c(diag_discrete_vars(model), nominal_dummies(model)$name)) {
             return("Residuals of ordinal, nominal, and count outcomes are latent-response residuals, not normal-scale ones.")
         }
     }

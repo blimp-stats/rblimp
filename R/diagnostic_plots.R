@@ -261,7 +261,9 @@ distribution_vars <- function(model) {
         ex <- diag_term_expr(t)
         if (is.null(ex)) character(0) else all.vars(ex)
     }), use.names = FALSE)
-    model_vars <- c(tt$base, sub("\\.[0-9]+$", "", tt$base), term_vars, sub("\\.[0-9]+$", "", term_vars))
+    dummies <- nominal_dummies(model)
+    model_vars <- c(tt$base, term_vars)
+    model_vars <- c(model_vars, dummies$variable[dummies$name %in% model_vars])
     raw <- cols[cols %in% model_vars & cols %in% names(model@variance_imp) & !grepl("\\[.+\\]$", cols)]
 
     implied <- grep("\\.(residual|latent|probability|yjt)$", cols, value = TRUE)

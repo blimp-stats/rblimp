@@ -397,14 +397,14 @@ rsquare_structure <- function(model, outcome) {
     if (tolower(outcome) %in% tolower(diag_discrete_vars(model, "count"))) throw_error(
         "{.fn rsquare} does not support count outcomes"
     )
+    dummies <- nominal_dummies(model)
     lhs <- unique(sub(" ~ .*$", "", grep(" ~ ", est_names, value = TRUE)))
     eq <- outcome
     link <- if (tolower(outcome) %in% tolower(diag_discrete_vars(model, "ordinal"))) "probit"
         else if (tolower(outcome) %in% tolower(diag_discrete_vars(model, "nominal"))) "logit"
         else "identity"
     if (link == "logit" && !(outcome %in% lhs)) {
-        pre <- paste0(outcome, ".")
-        cats <- lhs[startsWith(lhs, pre) & grepl("^[0-9]+$", substring(lhs, nchar(pre) + 1))]
+        cats <- lhs[lhs %in% dummies$name[tolower(dummies$variable) == tolower(outcome)]]
         if (length(cats) > 1) throw_error(c(
             "{.fn rsquare} supports binary nominal outcomes only.",
             "i" = "{.val {outcome}} has {length(cats)} category equations ({.val {cats}})."
@@ -506,9 +506,10 @@ rsquare_structure <- function(model, outcome) {
         lat_level = lat_level,
         fixed = fixed,
         random = random,
-        groupmean = rsquare_groupmean(model, clusters, frames[[1]]),
-        grandmean = rsquare_dummies(model, center_vars(model, "grandmean"), names(frames[[1]])),
-        dummies = diag_discrete_vars(model, c("ordinal", "nominal")),
+        groupmean = rsquare_groupmean(model, clusters, frames[[1]], dummies),
+        grandmean = rsquare_dummies(center_vars(model, "grandmean"), dummies),
+        ordinal = diag_discrete_vars(model, "ordinal"),
+        dummies = dummies,
         defined = rsquare_definitions(model)
     )
 
@@ -614,19 +615,20 @@ rsquare_term_vars <- function(term, defined, seen = character(0)) {
 #' treats as fixed has no latent group means and is centered at its observed
 #' level-2 cluster means (`mean = NA`).
 #' @noRd
-rsquare_groupmean <- function(model, clusters, data) {
+rsquare_groupmean <- function(model, clusters, data, dummies) {
     fixed <- info_names(info_lines(model), "Fixed variables")
     out <- list()
-    for (x in rsquare_dummies(model, center_vars(model, "groupmean"), names(data))) {
+    for (x in rsquare_dummies(center_vars(model, "groupmean"), dummies)) {
         is_mean <- endsWith(x, ".mean")
         cols <- c(if (!is_mean) x, paste0(x, if (is_mean) "[" else ".mean[", clusters, "]"))
         level <- c(if (!is_mean) 1L, seq_along(clusters) + 1L)
         keep <- cols %in% names(data)
         # a dummy code is not a column itself
-        if (!is_mean && any(keep[-1])) keep[1] <- TRUE
+        code <- match(x, dummies$name)
+        if (!is.na(code)) keep[1] <- TRUE
         if (sum(keep) > 1) {
             out[[cols[keep][1]]] <- list(mean = cols[keep][2], level = level[keep][2])
-        } else if (!is_mean && keep[1] && x %in% fixed) {
+        } else if (!is_mean && keep[1] && (if (is.na(code)) x else dummies$variable[code]) %in% fixed) {
             out[[x]] <- list(mean = NA_character_, level = 2L)
         } else throw_error(
             "Cannot find {.val {x}} and its latent group means in the imputations"
@@ -638,14 +640,9 @@ rsquare_groupmean <- function(model, clusters, data) {
 #' Centered variables with a nominal variable (or its cluster mean) replaced by its dummy
 #' codes, as Blimp names them in the model (`x.2`, `x.2.mean`).
 #' @noRd
-rsquare_dummies <- function(model, vars, cols) {
-    nominal <- diag_discrete_vars(model, "nominal")
+rsquare_dummies <- function(vars, dummies) {
     unlist(lapply(vars, \(x) {
-        base <- sub("\\.mean$", "", x)
-        v <- nominal[tolower(nominal) == tolower(base)]
-        if (!length(v)) return(x)
-        code <- sub("\\.latent$", "", cols[startsWith(cols, paste0(v[1], ".")) & endsWith(cols, ".latent")])
-        code <- code[grepl("^[0-9]+$", substring(code, nchar(v[1]) + 2L))]
+        code <- dummies$name[tolower(dummies$variable) == tolower(sub("\\.mean$", "", x))]
         if (length(code)) paste0(code, if (endsWith(x, ".mean")) ".mean") else x
     }))
 }
@@ -782,7 +779,7 @@ rsquare_components <- function(model, parts) {
             "The latent group means of the categorical predictor{?s} {.val {categorical}} require saved imputations.",
             "i" = "Refit the model with {.arg nimps}."
         ))
-        frames <- observed_means(model, frames, categorical)
+        frames <- observed_means(model, frames, categorical, imputation_draws(model))
     }
     moments <- lapply(frames, rsquare_moments, parts = parts, exprs = exprs, vimp = vimp)
     # grand mean centered terms are centered at Blimp's grand mean in each iteration
@@ -927,7 +924,7 @@ rsquare_grand_cols <- function(x, clusters) {
 rsquare_grand_draws <- function(parts, est_names, iter, exprs, slopes) {
     vars <- parts$grandmean
     # Blimp prints the grand mean of a categorical variable on the latent response scale
-    vars <- vars[!tolower(sub("(\\.[0-9]+)?(\\.mean)?$", "", vars)) %in% tolower(parts$dummies)]
+    vars <- vars[!tolower(sub("\\.mean$", "", vars)) %in% tolower(c(parts$ordinal, parts$dummies$name))]
     j <- match(paste(sub("\\.mean$", "", vars), "Grand Mean"), est_names)
     vars <- vars[!is.na(j)]
     cols <- unlist(lapply(vars, rsquare_grand_cols, clusters = parts$clusters))
@@ -958,7 +955,7 @@ rsquare_frame <- function(data, parts, grand = NULL) {
     # incomplete nominal variable (`n.2.latent`), whose name `n.2` is a dummy code
     for (col in grep("\\.latent$", names(data), value = TRUE)) {
         lat <- sub("\\.latent$", "", col)
-        if (tolower(sub("\\.[0-9]+$", "", lat)) %in% tolower(parts$dummies)) next
+        if (lat %in% parts$dummies$name) next
         if (is.null(env[[lat]])) env[[lat]] <- data[[col]]
     }
     for (col in grep("\\.lag1$", names(data), value = TRUE)) {
@@ -992,15 +989,15 @@ rsquare_frame <- function(data, parts, grand = NULL) {
 }
 
 #' Values of one term in an evaluation environment. A term is a saved column,
-#' a dummy code `<v>.<k>` of a declared ordinal or nominal variable (category
-#' code k), or an R expression of columns.
+#' a dummy code of a nominal variable ([nominal_dummies()]), or an R expression
+#' of columns.
 #' @noRd
-rsquare_value <- function(term, env, dummies = character(0)) {
+rsquare_value <- function(term, env, dummies) {
     if (!is.null(env[[term]])) return(as.numeric(env[[term]]))
-    m <- regmatches(term, regexec("^(.+)\\.([0-9]+)$", term))[[1]]
-    if (length(m) == 3L && tolower(m[2]) %in% tolower(dummies)) {
-        base <- names(env)[tolower(names(env)) == tolower(m[2])][1]
-        if (!is.na(base)) return(as.numeric(env[[base]] == as.numeric(m[3])))
+    code <- match(tolower(term), tolower(dummies$name))
+    if (!is.na(code)) {
+        base <- names(env)[tolower(names(env)) == tolower(dummies$variable[code])][1]
+        if (!is.na(base)) return(as.numeric(env[[base]] == dummies$category[code]))
     }
     val <- rsquare_eval(term, env)
     if (is.null(val)) throw_error(
@@ -1034,9 +1031,9 @@ rsquare_factor_var <- function(factor, vimp, parts) {
     g <- parts$groupmean[[f]]
     if (!is.null(g)) return(if (is.na(g$mean)) col("") else abs(col(f) - col(g$mean)))
     if (is.name(ex) && !f %in% names(parts$defined)) {
-        m <- regmatches(f, regexec("^(.+)\\.([0-9]+)$", f))[[1]]
-        if (length(m) != 3L || !tolower(m[2]) %in% tolower(parts$dummies)) return(col(f))
-        f <- m[2]
+        code <- match(tolower(f), tolower(parts$dummies$name))
+        if (is.na(code)) return(col(f))
+        f <- parts$dummies$variable[code]
     } else if (f %in% names(parts$defined)) {
         return(rsquare_factor_var(parts$defined[[f]], vimp, parts))
     } else if (!is.na(rsquare_center_level(factor, parts))) {

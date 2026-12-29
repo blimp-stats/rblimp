@@ -259,12 +259,13 @@ diag_term_expr <- function(term) {
 }
 
 #' Internal function to resolve a variable name from a term to a data column
-#' In order: an exact column; a nominal dummy `<v>.<k>` (maps to `<v>`); `<name>.latent`.
+#' In order: an exact column; a dummy code in `dummies` ([nominal_dummies()], maps to its
+#' variable); `<name>.latent`.
 #' @noRd
-diag_resolve_column <- function(name, data) {
+diag_resolve_column <- function(name, data, dummies) {
     if (name %in% names(data)) return(name)
-    m <- regmatches(name, regexec("^(.+)\\.([0-9]+)$", name))[[1]]
-    if (length(m) == 3L && m[2] %in% names(data)) return(m[2])
+    variable <- dummies$variable[match(name, dummies$name)]
+    if (variable %in% names(data)) return(variable)
     lat <- paste0(name, ".latent")
     if (lat %in% names(data)) return(lat)
     NA_character_
@@ -286,7 +287,7 @@ diag_plot_predictors <- function(model, outcome_bases, data = model@imputations[
         if (is.null(ex)) t else all.vars(ex)
     }), use.names = FALSE))
     vars <- setdiff(vars, exclude)
-    cols <- vapply(vars, diag_resolve_column, "", data = data)
+    cols <- vapply(vars, diag_resolve_column, "", data = data, dummies = nominal_dummies(model))
     # A nominal dummy (`educ.2`) is named by its parent variable (`educ`)
     is_dummy <- !is.na(cols) & cols != vars & !endsWith(cols, ".latent")
     names(cols)[is_dummy] <- cols[is_dummy]
@@ -302,7 +303,6 @@ diag_plot_predictors <- function(model, outcome_bases, data = model@imputations[
 diag_outcomes <- function(model) {
     cols <- names(model@imputations[[1]])
     ordinal <- diag_discrete_vars(model, "ordinal")
-    nominal <- diag_discrete_vars(model, "nominal")
     count <- diag_discrete_vars(model, "count")
     clusterids <- diag_clusterids(model)
     l2_latents <- diag_level2_latents(model)
@@ -321,10 +321,10 @@ diag_outcomes <- function(model) {
     }
 
     # Nominal outcomes with <dv>.<k>.residual and <dv>.<k>.probability
-    for (b in nominal) {
-        rx <- paste0("^", gsub(".", "\\.", b, fixed = TRUE), "\\.([0-9]+)\\.residual$")
-        ks <- as.integer(sub(rx, "\\1", grep(rx, cols, value = TRUE)))
-        ks <- sort(ks[paste0(b, ".", ks, ".probability") %in% cols])
+    dummies <- nominal_dummies(model)
+    for (b in unique(dummies$variable)) {
+        ks <- sort(as.integer(dummies$category[dummies$variable == b]))
+        ks <- ks[paste0(b, ".", ks, ".residual") %in% cols & paste0(b, ".", ks, ".probability") %in% cols]
         if (!length(ks)) next
         out[[b]] <- list(
             name = b, level = 1L, type = "nominal", categories = ks,
@@ -424,7 +424,7 @@ diag_outcome_predictors <- function(model, outcome, latents = FALSE) {
     is_l2 <- vapply(preds, \(p) is_cluster_constant(d[[p]], d[[cl]]), TRUE)
     # A random slope's predictors are the level-2 variables that interact with its predictor
     if (!is.null(outcome$slope_of)) {
-        partners <- vapply(diag_slope_partners(model, outcome), diag_resolve_column, "", data = d)
+        partners <- vapply(diag_slope_partners(model, outcome), diag_resolve_column, "", data = d, dummies = nominal_dummies(model))
         return(list(level1 = character(0), level2 = preds[is_l2 & preds %in% partners]))
     }
     # Cluster-constant predictors are plotted only against the outcome's level-2

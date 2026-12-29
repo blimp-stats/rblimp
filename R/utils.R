@@ -213,54 +213,47 @@ order_by_mod_value <- function(labels) {
 #' Resolve a formula moderator name against the SIMPLE moderator list.
 #'
 #' If the supplied name appears directly in `simple_mods`, it's returned as-is.
-#' Otherwise, if the name is a nominal variable of the model ([nominal_var_names()]),
-#' the function looks in `simple_mods` for dummy-code columns of the form
-#' `name.1`, `name.2`, ... and returns those as a character vector so the
-#' caller can treat them as a compound moderator.
+#' Otherwise, if the name is a nominal variable of the model, the function returns
+#' its dummy codes ([nominal_dummies()]) that are in `simple_mods` as a character
+#' vector so the caller can treat them as a compound moderator.
 #' @noRd
 resolve_mod_name <- function(name, simple_mods, model) {
     if (tolower(name) %in% tolower(simple_mods)) return(name)
-    if (!(tolower(name) %in% tolower(nominal_var_names(model)))) return(name)
-    pattern <- paste0("^", tolower(name), "\\.[0-9]+$")
-    matches <- simple_mods[grepl(pattern, tolower(simple_mods))]
+    dummies <- nominal_dummies(model)
+    codes <- dummies$name[tolower(dummies$variable) == tolower(name)]
+    matches <- simple_mods[tolower(simple_mods) %in% tolower(codes)]
     if (length(matches) > 0) return(matches)
     name
 }
 
-#' Names of the nominal variables in the model, as Blimp spells them
-#' @noRd
-nominal_var_names <- function(model) as.character(names(info_nominal(info_lines(model))))
-
 #' The nominal variable whose dummy codes `names` are, or NULL
 #'
-#' Returns the variable name when every element of `names` is a dummy code
-#' (`var.k`) of the same nominal variable of the model.
+#' Returns the variable name when every element of `names` is a dummy code of the
+#' same nominal variable of the model ([nominal_dummies()]).
 #' @noRd
 nominal_dummy_base <- function(names, model) {
-    if (!length(names) || !all(grepl("\\.[0-9]+$", names))) return(NULL)
-    base <- unique(tolower(sub("\\.[0-9]+$", "", names)))
-    nominal_vars <- nominal_var_names(model)
-    if (length(base) != 1 || !(base %in% tolower(nominal_vars))) return(NULL)
-    nominal_vars[tolower(nominal_vars) == base][1]
+    dummies <- nominal_dummies(model)
+    base <- unique(dummies$variable[match(tolower(names), tolower(dummies$name))])
+    if (length(base) == 1 && !is.na(base)) base
 }
 
 #' Category labels for the dummy codes of a nominal variable
 #'
-#' `codes` names each dummy in `dummies` (lower case) with its category code, in
+#' `codes` names each dummy in `names` (lower case) with its category code, in
 #' numeric order. The reference category is the code in the imputed data that has
-#' none of the variable's dummies (`all_dummies`); it is "reference" when the data
-#' cannot tell it.
+#' none of the variable's dummies; it is "reference" when the data cannot tell it.
 #' @noRd
-nominal_categories <- function(dummies, all_dummies, base, model) {
-    k <- sub("^.*\\.", "", dummies)
-    ord <- order(as.numeric(k))
-    codes <- stats::setNames(k[ord], tolower(dummies[ord]))
+nominal_categories <- function(names, base, model) {
+    dummies <- nominal_dummies(model)
+    dummies <- dummies[tolower(dummies$variable) == tolower(base), ]
+    dummies <- dummies[order(dummies$category), ]
+    used <- dummies[tolower(dummies$name) %in% tolower(names), ]
     ind <- tolower(names(model@average_imp)) == tolower(base)
-    ref <- if (sum(ind) == 1) {
-        setdiff(as.character(sort(unique(model@average_imp[, ind]))),
-                sub("^.*\\.", "", all_dummies))
-    }
-    list(reference = if (length(ref) == 1) ref else "reference", codes = codes)
+    ref <- if (sum(ind) == 1) setdiff(sort(unique(model@average_imp[, ind])), dummies$category)
+    list(
+        reference = if (length(ref) == 1) as.character(ref) else "reference",
+        codes = stats::setNames(as.character(used$category), tolower(used$name))
+    )
 }
 
 #' Category of a nominal variable from the values of its dummy codes
@@ -1026,6 +1019,16 @@ info_nominal <- function(lines) {
     out
 }
 
+#' Internal function to look up the dummy codes Blimp lists for the nominal variables
+#' One row for each dummy code: its name, its variable, and the category it stands for.
+#' @noRd
+nominal_dummies <- function(model) {
+    nominal <- info_nominal(info_lines(model))
+    name <- as.character(unlist(nominal, use.names = FALSE))
+    variable <- as.character(rep(names(nominal), lengths(nominal)))
+    data.frame(name = name, variable = variable, category = as.numeric(substring(name, nchar(variable) + 2L)))
+}
+
 #' Internal function to obtain the centered variables of the model
 #' `type` keeps only the `"grandmean"` or `"groupmean"` centered ones. A centered
 #' latent cluster mean of `x` is returned as `x.mean`.
@@ -1103,8 +1106,9 @@ categorical_means <- function(model, cols) {
     out <- lapply(which(base %in% diag_discrete_vars(model, "ordinal")), \(i) {
         list(variable = base[i], nominal = FALSE, mean = means[i], latent = paste0(base[i], ".latent"))
     })
-    for (v in diag_discrete_vars(model, "nominal")) {
-        own <- startsWith(base, paste0(v, ".")) & grepl("^[0-9]+$", substring(base, nchar(v) + 2L))
+    dummies <- nominal_dummies(model)
+    for (v in unique(dummies$variable)) {
+        own <- base %in% dummies$name[dummies$variable == v]
         for (l in unique(level[own])) {
             use <- own & level == l
             out[[length(out) + 1L]] <- list(
@@ -1121,12 +1125,11 @@ categorical_means <- function(model, cols) {
 #' The responses vary around the mean with everything below its level, so their variance is
 #' taken from the saved latent responses, not from the residual variance.
 #'
-#' `frames` are the saved imputations, each converted at the thresholds of its iteration, or
-#' the average imputation, converted at the threshold estimates.
+#' Each data set in `frames` is converted at the thresholds of its iteration in `draws`, or at
+#' the threshold estimates without `draws` (the average imputation).
 #' @noRd
-observed_means <- function(model, frames, variables) {
+observed_means <- function(model, frames, variables, draws = NULL) {
     estimate <- model@estimates[, "Estimate"]
-    draws <- if (length(model@imputations)) imputation_draws(model)
     for (set in categorical_means(model, names(frames[[1]]))) {
         v <- set$variable
         if (!v %in% variables) next
@@ -1138,6 +1141,9 @@ observed_means <- function(model, frames, variables) {
             "Cannot put the latent group means of {.val {v}} on the observed scale.",
             "i" = "This needs its saved latent responses and one set of thresholds."
         ))
+        if (length(set$mean) > 25) throw_error(
+            "The latent group means of {.val {v}} are not supported, because it has more than 26 categories."
+        )
         for (m in seq_along(frames)) {
             mean <- as.matrix(frames[[m]][set$mean])
             variance <- crossprod(as.matrix(frames[[m]][set$latent]) - mean) / nrow(mean)
@@ -1271,7 +1277,10 @@ group_centered_values <- function(model, name) {
     stacked <- !fixed && length(model@imputations) > 0 && is.numeric(model@imputations[[1]][[x]])
     data <- if (stacked) model@imputations else list(average)
     if (ordinal && !fixed) {
-        data <- tryCatch(observed_means(model, lapply(data, as.data.frame), x), error = \(e) NULL)
+        data <- tryCatch(
+            observed_means(model, lapply(data, as.data.frame), x, if (stacked) imputation_draws(model)),
+            error = \(e) NULL
+        )
         if (is.null(data)) return(NULL)
     }
     deviation <- unlist(lapply(data, \(d) (d[[x]] - cluster_mean(d, level))[rows]), use.names = FALSE)
