@@ -996,6 +996,29 @@ info_names <- function(lines, label) {
     unique(names[nzchar(names)])
 }
 
+#' Internal function to find the outcome names of a model that include a variable
+#' An outcome name is a variable (`y`), a function of one (`var(y)`), or several separated
+#' by spaces (`y1 y2`, their covariances). Case is ignored, as in Blimp.
+#' @noRd
+outcome_includes <- function(outcomes, variable) {
+    vapply(tolower(outcomes), \(x) {
+        tolower(variable) %in% c(x, diag_outcome_base(x)$base, strsplit(x, " ", fixed = TRUE)[[1]])
+    }, TRUE, USE.NAMES = FALSE)
+}
+
+#' Internal function to find the parameters of a variable's model
+#' A nominal variable selects the equations of its dummy codes. Returns no rows for a
+#' parameter number or a name that is not an outcome.
+#' @noRd
+outcome_rows <- function(model, variable) {
+    if (!is.character(variable)) return(integer(0))
+    outcomes <- attr(model@iterations, "outcome_name")
+    rows <- which(outcome_includes(outcomes, variable))
+    if (length(rows)) return(rows)
+    dummies <- nominal_dummies(model)
+    which(outcomes %in% dummies$name[tolower(dummies$variable) == tolower(variable)])
+}
+
 #' Internal function to remove Blimp's own words from the parameter labels it saves
 #' A label is a predictor's name with words around it: `L2 x`, `L2 x, Intercept`, or
 #' `L2 (i), x`. The words are removed only where Blimp writes them, because a predictor's

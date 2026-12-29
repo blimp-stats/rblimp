@@ -237,9 +237,6 @@ trace_plot <- function(
     # Titles, and a facet labeller when there is one panel per parameter
     title <- subtitle <- labeller <- NULL
 
-    # Get outcome names
-    oname <- attr(model@iterations, "outcome_name")
-
     # Determine type of plot
     # Produce all plots
     if (length(selector) == 0) {
@@ -250,7 +247,7 @@ trace_plot <- function(
     if (length(selector) == 1) {
 
         # Check if variable or parameter
-        o <- grep(paste0('\\b', selector, '\\b'), oname, ignore.case = TRUE)
+        o <- outcome_rows(model, selector)
         # If variable name return all parameters and new title
         if (length(o) > 0) {
             return(
@@ -268,9 +265,7 @@ trace_plot <- function(
     # Otherwise handle multiple
     else {
         # Check if variable or parameter
-        olist <- lapply(selector, \(x) {
-            grep(paste0('\\b', x, '\\b'), oname, ignore.case = TRUE) |> as.list()
-        })
+        olist <- lapply(selector, \(x) as.list(outcome_rows(model, x)))
         for (i in seq_along(olist)) {
             if (length(olist[[i]]) == 0) olist[[i]] <- selector[i]
         }

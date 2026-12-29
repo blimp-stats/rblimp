@@ -394,7 +394,7 @@ setMethod(
         sel <- which(oname == variable)
 
         # Check for associated correlation models early
-        correlation_models <- unique(oname[grepl(paste0("\\b", variable, "\\b"), oname) &
+        correlation_models <- unique(oname[outcome_includes(oname, variable) &
                                           grepl(" ", oname) & oname != variable])
 
         # If we have correlation models and this is a direct call, handle specially
