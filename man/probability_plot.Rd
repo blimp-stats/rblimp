@@ -36,12 +36,21 @@ proportions can be added for comparison (\code{observed = TRUE}) or plotted alon
 Every saved category probability is plotted: all categories for an ordinal outcome and the
 non-reference categories for a nominal outcome. An outcome with two categories, including
 the missingness indicator a DROPOUT command creates, shows only the probability of its higher
-category. Points stack all imputations; they are drawn only when the lines are not split by
-a group and \code{observed = FALSE}. For a continuous predictor, each category gets a
+category. For a continuous predictor, each category gets a
 loess curve fit within each imputation and averaged; for a discrete predictor (see
 \code{discrete_max_unique}), each category gets a line through its mean probability at each
 level. Factor and character predictors are labeled by category name. With curves, the subtitle gives the
 number of imputations averaged, as in \code{\link{residual_plot}}.
+
+Each case's predicted probability from every imputation can also be shown as a point:
+\itemize{
+\item With one category plotted (a two-category outcome), the points are shown by default. Hide
+them with \code{+ blimp_style(point_alpha = 0)}.
+\item With several categories, the points are hidden by default because they cover the lines. Show
+them by setting their transparency, from 0 (invisible) to 1 (solid), e.g.
+\code{+ blimp_style(point_alpha = 0.1)}.
+\item With a \code{group}, or with \code{observed = TRUE} or \code{"only"}, these points are not drawn.
+}
 
 With \code{group}, the lines are split by the group's values, and the group takes over the colour,
 point shape, and line type. If the outcome also has more than one category plotted, each
@@ -89,6 +98,9 @@ m1 <- rblimp('y ~ x', mydata, ordinal = 'y', nimps = 10, seed = 10972, burn = 10
 
 # Predicted probability across x
 probability_plot(y ~ x, m1)
+
+# Show each case's predicted probability as a point
+probability_plot(y ~ x, m1) + blimp_style(point_alpha = 0.1)
 
 # Compared with the observed proportions
 probability_plot(y ~ x, m1, observed = TRUE)

@@ -23,12 +23,20 @@
 #' Every saved category probability is plotted: all categories for an ordinal outcome and the
 #' non-reference categories for a nominal outcome. An outcome with two categories, including
 #' the missingness indicator a DROPOUT command creates, shows only the probability of its higher
-#' category. Points stack all imputations; they are drawn only when the lines are not split by
-#' a group and `observed = FALSE`. For a continuous predictor, each category gets a
+#' category. For a continuous predictor, each category gets a
 #' loess curve fit within each imputation and averaged; for a discrete predictor (see
 #' `discrete_max_unique`), each category gets a line through its mean probability at each
 #' level. Factor and character predictors are labeled by category name. With curves, the subtitle gives the
 #' number of imputations averaged, as in [`residual_plot`].
+#'
+#' Each case's predicted probability from every imputation can also be shown as a point:
+#'
+#' - With one category plotted (a two-category outcome), the points are shown by default. Hide
+#'   them with `+ blimp_style(point_alpha = 0)`.
+#' - With several categories, the points are hidden by default because they cover the lines. Show
+#'   them by setting their transparency, from 0 (invisible) to 1 (solid), e.g.
+#'   `+ blimp_style(point_alpha = 0.1)`.
+#' - With a `group`, or with `observed = TRUE` or `"only"`, these points are not drawn.
 #'
 #' With `group`, the lines are split by the group's values, and the group takes over the colour,
 #' point shape, and line type. If the outcome also has more than one category plotted, each
@@ -75,6 +83,9 @@
 #'
 #' # Predicted probability across x
 #' probability_plot(y ~ x, m1)
+#'
+#' # Show each case's predicted probability as a point
+#' probability_plot(y ~ x, m1) + blimp_style(point_alpha = 0.1)
 #'
 #' # Compared with the observed proportions
 #' probability_plot(y ~ x, m1, observed = TRUE)
@@ -297,7 +308,8 @@ draw_probability <- function(d) {
             if (single) {
                 geom_point_mi(data = d$points, ggplot2::aes(x = x, y = prob), n_imps = d$n_imps)
             } else {
-                geom_point_mi(data = d$points, ggplot2::aes(x = x, y = prob, colour = series, shape = series), n_imps = d$n_imps)
+                # The points of several categories hide the lines, so they show only when `blimp.point.alpha` is set
+                geom_point_mi(data = d$points, ggplot2::aes(x = x, y = prob, colour = series, shape = series), alpha = 0)
             }
         },
         if (NROW(lines)) {
@@ -328,7 +340,7 @@ draw_probability <- function(d) {
             ),
             ggplot2::discrete_scale(
                 "linetype", palette = NULL,
-                fallback.palette = \(n) c("solid", "dashed", "dotted", "dotdash", "longdash", "twodash", "1F")[seq_len(n)]
+                fallback.palette = \(n) c("solid", "dashed", "dotted", "dotdash", "longdash", "twodash", "F3131313")[seq_len(n)]
             ),
             ggplot2::labs(colour = d$legend_title, linetype = d$legend_title),
             if (has_shape) ggplot2::labs(shape = d$legend_title)

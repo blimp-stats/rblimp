@@ -27,7 +27,8 @@ arguments must be named in full.}
 
 \item{point_alpha}{a number in [0, 1]. Transparency of the points in the
 diagnostic plots. Unset, a point cloud that stacks M imputations uses
-0.7 / M^(1/3) and other points use 0.7.}
+0.7 / M^(1/3) and other points use 0.7. The points of a \code{\link{probability_plot}} with
+more than one category show only when this is set.}
 
 \item{data_color}{a color for imputed and model-implied values: the points and bars in
 the diagnostic plots (residuals are model-implied; except points colored by category),

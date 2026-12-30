@@ -512,12 +512,12 @@ pooled_sigma <- function(imp_list, residual, variance_col = NULL) {
 #' Internal function for a point layer whose transparency follows `blimp.point.alpha`
 #' When the theme does not set it, a stacked cloud of `n_imps` imputations is drawn
 #' at `point_alpha_base` / n_imps^(1/3), and points that are not stacked at
-#' `point_alpha_base`.
+#' `point_alpha_base`. `alpha` replaces that default.
 #' @noRd
-geom_point_mi <- function(..., n_imps = 1) {
+geom_point_mi <- function(..., n_imps = 1, alpha = point_alpha_base / max(n_imps, 1)^(1 / 3)) {
     themed(
         ggplot2::geom_point(...),
-        alpha = list(point.alpha = point_alpha_base / max(n_imps, 1)^(1 / 3)),
+        alpha = list(point.alpha = alpha),
         colour = list(data.color = NULL)
     )
 }

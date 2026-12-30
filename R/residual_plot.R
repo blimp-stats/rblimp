@@ -12,7 +12,7 @@
 #'   outcome, the parent name (e.g., `"y"`) plots every non-reference category and a
 #'   category name (e.g., `"y.2"`) plots one.
 #' @param x what to plot the residuals against:
-#'   - `"#predicted"`: the predicted values (the default when the outcome has them).
+#'   - `"#predicted"`: the predicted values (the default for a level-1 outcome that has them).
 #'   - one or more predictor names: a separate panel for each predictor.
 #'   - `"#case"`: the record number (an index plot; the default otherwise).
 #'   - `"#cluster"`: clusters ordered by their residual spread (clustered continuous outcomes).
@@ -67,7 +67,8 @@
 #'   parameter. Each imputation uses the dispersion value from the MCMC iteration it was
 #'   saved at. There is no residual-vs-predicted plot.
 #' - **Level-2 residuals**: one value per cluster, against level-2 predictors or as an
-#'   index plot. A random slope's level-2 predictors are the variables in cross-level
+#'   index plot. A latent random effect with its own equation (e.g., `b0j ~ w`) can also be
+#'   plotted against its predicted values, with `x = "#predicted"`. A random slope's level-2 predictors are the variables in cross-level
 #'   interactions with its predictor (`m` for the slope of `x` in `x*m`). In a clustered model, level-1 plots use within-cluster predictors only, and
 #'   continuous predictors centered at their latent group mean are shown as within-cluster
 #'   deviations. Group-mean centered ordinal and nominal predictors are shown on their own

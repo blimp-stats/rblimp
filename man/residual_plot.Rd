@@ -27,7 +27,7 @@ category name (e.g., \code{"y.2"}) plots one.}
 
 \item{x}{what to plot the residuals against:
 \itemize{
-\item \code{"#predicted"}: the predicted values (the default when the outcome has them).
+\item \code{"#predicted"}: the predicted values (the default for a level-1 outcome that has them).
 \item one or more predictor names: a separate panel for each predictor.
 \item \code{"#case"}: the record number (an index plot; the default otherwise).
 \item \code{"#cluster"}: clusters ordered by their residual spread (clustered continuous outcomes).
@@ -98,7 +98,8 @@ with a panel for each non-reference category. There is no index plot.
 parameter. Each imputation uses the dispersion value from the MCMC iteration it was
 saved at. There is no residual-vs-predicted plot.
 \item \strong{Level-2 residuals}: one value per cluster, against level-2 predictors or as an
-index plot. A random slope's level-2 predictors are the variables in cross-level
+index plot. A latent random effect with its own equation (e.g., \code{b0j ~ w}) can also be
+plotted against its predicted values, with \code{x = "#predicted"}. A random slope's level-2 predictors are the variables in cross-level
 interactions with its predictor (\code{m} for the slope of \code{x} in \code{x*m}). In a clustered model, level-1 plots use within-cluster predictors only, and
 continuous predictors centered at their latent group mean are shown as within-cluster
 deviations. Group-mean centered ordinal and nominal predictors are shown on their own
