@@ -368,6 +368,13 @@ diag_outcomes <- function(model) {
         }
     }
 
+    # A `logit(<dv>)` outcome has a predicted probability, <dv>.1.probability, and no predicted value
+    labels <- unique(attr(model@iterations, "outcome_name"))
+    for (b in vapply(labels[startsWith(labels, "logit(")], \(x) diag_outcome_base(x)$base, "")) {
+        if (!paste0(b, ".1.probability") %in% cols) next
+        out[[b]] <- list(name = b, level = 1L, type = "logit", terms = b)
+    }
+
     # Cluster information for level-1 outcomes. A nominal outcome's level-2
     # residuals are named by category (`<dv>.<k>[cluster]`).
     for (b in names(out)) {

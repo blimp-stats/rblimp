@@ -62,6 +62,7 @@ The plots for each outcome depend on its type:\tabular{ll}{
    Outcome \tab Elements \cr
    Continuous, ordinal \tab \verb{<dv>.predicted}, \verb{<dv>.<predictor>}, \verb{<dv>.index}, \verb{<dv>.leverage}, \verb{<dv>.cooks} \cr
    Ordinal \tab also \verb{<dv>.<predictor>.probability} \cr
+   \code{logit()} \tab \verb{<dv>.<predictor>.probability} only \cr
    Continuous, clustered \tab also \verb{<dv>.cluster_variance} \cr
    Nominal \tab \verb{<dv>.<k>.binned}, \verb{<dv>.<k>.<predictor>} for each non-reference category \code{k}; \verb{<dv>.<predictor>.probability} \cr
    Count \tab \verb{<dv>.index}, \verb{<dv>.<predictor>} (Pearson residuals) \cr

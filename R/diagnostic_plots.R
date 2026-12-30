@@ -31,6 +31,7 @@
 #' |---|---|
 #' | Continuous, ordinal | `<dv>.predicted`, `<dv>.<predictor>`, `<dv>.index`, `<dv>.leverage`, `<dv>.cooks` |
 #' | Ordinal | also `<dv>.<predictor>.probability` |
+#' | `logit()` | `<dv>.<predictor>.probability` only |
 #' | Continuous, clustered | also `<dv>.cluster_variance` |
 #' | Nominal | `<dv>.<k>.binned`, `<dv>.<k>.<predictor>` for each non-reference category `k`; `<dv>.<predictor>.probability` |
 #' | Count | `<dv>.index`, `<dv>.<predictor>` (Pearson residuals) |
@@ -140,6 +141,10 @@ diagnostic_plots <- function(model, selector, discrete_max_unique = 10L, bars = 
                 add(paste0(dv, ".leverage"), influence_plot(model, dv, measure = "leverage"))
                 add(paste0(dv, ".cooks"), influence_plot(model, dv, measure = "cooks"))
             }
+        } else if (o$type == "logit") {
+            for (p in unique(c(names(preds$level1), names(preds$level2)))) {
+                add(paste0(dv, ".", p, ".probability"), build_probability(model, dv, p, discrete_max_unique = discrete_max_unique))
+            }
         } else if (o$type == "nominal") {
             # One set of binned plots per non-reference category
             cats <- if (is.null(o$category_of)) paste0(dv, ".", o$categories) else dv
@@ -194,7 +199,8 @@ diagnostic_plots <- function(model, selector, discrete_max_unique = 10L, bars = 
 #'   class. `subset(x, pattern)` keeps the plots whose names match `pattern`, e.g.
 #'   `plots |> subset("qq")`.
 #' @details
-#' Predicted values are not included by default; request them with `selector`.
+#' Predicted values and the residuals of nominal, `logit()`, and count outcomes are not
+#' included by default; request them with `selector`.
 #' @seealso [`distribution_plot`], [`qq_plot`], [`diagnostic_plots`]
 #' @examplesIf has_blimp()
 #' # Generate Data
@@ -252,7 +258,8 @@ distribution_plots <- function(model, selector, qq = TRUE, bins = 30, discrete_m
 
 #' Internal function listing the default variables for `distribution_plots()`
 #' Variables in the model's terms and its outcomes, then model-implied quantities,
-#' then level-2 quantities. Predicted values are left out.
+#' then level-2 quantities. Predicted values are left out, and so are the residuals of
+#' nominal, logit, and count outcomes, whose distribution says nothing about the model's fit.
 #' @noRd
 distribution_vars <- function(model) {
     cols <- names(model@imputations[[1]])
@@ -267,7 +274,10 @@ distribution_vars <- function(model) {
     raw <- cols[cols %in% model_vars & cols %in% names(model@variance_imp) & !grepl("\\[.+\\]$", cols)]
 
     level2 <- grep("\\[.+\\]$", cols, value = TRUE)
-    unique(c(raw, implied_columns(model), level2))
+    outcomes <- diag_outcomes(model)
+    left_out <- names(outcomes)[vapply(outcomes, \(o) o$level == 1L && o$type %in% c("nominal", "logit", "count"), TRUE)]
+    implied <- setdiff(implied_columns(model), paste0(left_out, ".residual"))
+    unique(c(raw, implied, level2))
 }
 
 # Methods for plot lists =====================================================

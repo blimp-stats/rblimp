@@ -134,7 +134,7 @@ build_probability <- function(model, variable, x, group = NULL, observed = FALSE
         variable <- outcome$category_of
         outcome <- diag_outcome(model, variable)
     }
-    if (outcome$level != 1L || !outcome$type %in% c("ordinal", "nominal")) throw_error(
+    if (outcome$level != 1L || !outcome$type %in% c("ordinal", "logit", "nominal")) throw_error(
         "Predicted probabilities are plotted only for ordinal and nominal outcomes."
     )
     preds <- diag_outcome_predictors(model, outcome, latents = TRUE)

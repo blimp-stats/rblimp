@@ -138,6 +138,10 @@ residual_plot <- function(
     bars_asked <- !missing(bars) && !is.null(bar_level)
 
     outcome <- diag_outcome(model, variable)
+    if (outcome$type == "logit") throw_error(c(
+        "Residuals are not plotted for the logit outcome {.val {outcome$name}}.",
+        "i" = "Use {.fn probability_plot} to plot its predicted probabilities."
+    ))
     imp_list <- imputation_frames(model)
     # Observed or imputed outcome for each row; shown when the user adds scale_imputed()
     status <- outcome_status(model, outcome, nrow(imp_list[[1]]))
