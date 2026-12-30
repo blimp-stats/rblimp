@@ -60,8 +60,7 @@ blimp_version <- function() {
                            error = function(e) NA_character_)
     if (is.na(blimp_path)) return(NA_integer_)
 
-    # Preprocess path for non-unix (assumes windows)
-    if (.Platform$OS.type != "unix") blimp_path <- paste0('"', blimp_path, '"')
+    blimp_path <- if (.Platform$OS.type == "unix") shQuote(path.expand(blimp_path)) else paste0('"', blimp_path, '"')
 
     run_blimp <- function(arg) suppressWarnings(tryCatch(
         system(paste(blimp_path, arg), intern = TRUE, ignore.stderr = TRUE),
@@ -177,7 +176,7 @@ update_blimp <- function() {
 
     ## Open the system updater
     if (grepl("darwin", user_os)) {
-        system(paste0(filep, ' --start-updater'),
+        system(paste0(shQuote(path.expand(filep)), ' --start-updater'),
                ignore.stdout = TRUE, ignore.stderr = TRUE, wait = FALSE)
     } else if (
         grepl("windows", user_os) || grepl("mingw32", user_os)

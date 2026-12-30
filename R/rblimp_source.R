@@ -42,31 +42,40 @@ rblimp_source <- function(
     # Write influence values when Blimp supports them
     influence <- influence_supported()
 
-    # Preprocess path for non-unix (assumes windows)
-    if (.Platform$OS.type != "unix") {
-        blimp_path <- if (output == "all") {
-            paste0("'", blimp_path, "'")
-        } else {
-            paste0('"', blimp_path, '"')
-        }
+    # Use full paths: Blimp takes the plot and influence paths from the folder of the file
+    if (!file.exists(file) || dir.exists(file)) throw_error("Unable to find the file {.file {file}}.")
+    folder <- normalizePath(dirname(file))
+    file <- file.path(folder, basename(file))
+    output_file <- file.path(folder, "output.blimp-out")
+    blimp_path <- path.expand(blimp_path)
+
+    # Quote a path for the shell that runs the command (PowerShell or cmd.exe on Windows)
+    quote_path <- if (.Platform$OS.type == "unix") {
+        shQuote
+    } else if (output == "all" && !nopowershell) {
+        \(x) paste0("'", gsub("'", "''", x, fixed = TRUE), "'")
+    } else {
+        \(x) shQuote(x, type = "cmd")
     }
 
     # Set up exit code
     exitcode <- 0
 
-    # Get dir from file
-    folder <- dirname(file)
+    # Remove the output of an earlier run, so it is not read when Blimp does not start
+    unlink(output_file)
 
     # Make plot dir
     if (plots) dir.create(file.path(folder, "plots"), showWarnings = FALSE)
 
     # Make Command
     cmd <- paste(
-        blimp_path, file,
-        if (plots) paste("--traceplot", file.path(folder, "plots")),
-        if (influence) paste("--influence", file.path(folder, "influence.csv")),
+        quote_path(blimp_path), quote_path(file),
+        if (plots) paste("--traceplot", quote_path(file.path(folder, "plots"))),
+        if (influence) paste("--influence", quote_path(file.path(folder, "influence.csv"))),
         "--truncate 100"
     )
+    save_output <- paste("--output", quote_path(output_file))
+    read_output <- \(...) if (file.exists(output_file)) readLines(output_file, ...) else character(0)
 
     # Run command
     # With `--output` Blimp prints an ERROR block to the console only, so the console text is kept too
@@ -77,39 +86,48 @@ rblimp_source <- function(
         exit_file <- tempfile("blimp_exit")
         console_file <- tempfile("blimp_console")
         on.exit(unlink(c(exit_file, console_file)), add = TRUE)
-        run <- if (output == "all") cmd else paste(cmd, "--output", file.path(folder, "output.blimp-out"))
+        run <- if (output == "all") cmd else paste(cmd, save_output)
         run <- paste0("{ ", run, "; echo $? > ", shQuote(exit_file), "; }")
         if (output == "none") {
             console <- system(run, intern = TRUE)
         } else {
-            tee_file <- if (output == "all") file.path(folder, "output.blimp-out") else console_file
+            tee_file <- if (output == "all") output_file else console_file
             system(paste(run, "| tee", shQuote(tee_file)))
             if (output != "all") console <- readLines(tee_file)
         }
         exitcode <- if (file.exists(exit_file)) {
             suppressWarnings(as.integer(readLines(exit_file, warn = FALSE))[1])
         } else NA_integer_
-        result <- readLines(file.path(folder, "output.blimp-out"))
+        result <- read_output()
     } else {
+        # cmd.exe removes the first and last quote of a command, so it is quoted once more
+        cmd_exe <- \(...) paste0('"', paste(...), '"')
         if (nopowershell) {
-            result <- shell(cmd, intern = output == "none")
+            result <- shell(cmd_exe(cmd), intern = output == "none")
         } else {
             if (output == "all") {
-                exitcode <- system(paste0('powershell -command \" & ', cmd, " | tee '", file.path(folder, "output.blimp-out"), '\'\"'))
-                result <- readLines(file.path(folder, "output.blimp-out"), skipNul = TRUE)[-1] # Remove NULL
+                exitcode <- system(paste0('powershell -command \" & ', cmd, " | tee ", quote_path(output_file), '\"'))
+                result <- read_output(skipNul = TRUE)[-1] # Remove NULL
                 result <- result[c(1, seq(0, length(result), 2))]
             } else if (output == "none") {
                 console <- suppressWarnings(
-                    shell(paste(cmd, "--output", file.path(folder, "output.blimp-out")), intern = TRUE)
+                    shell(cmd_exe(cmd, save_output), intern = TRUE)
                 )
                 if (!is.null(attr(console, "status"))) exitcode <- attr(console, "status")
-                result <- readLines(file.path(folder, "output.blimp-out"))
+                result <- read_output()
             } else {
-                exitcode <- shell(paste(cmd, "--output", file.path(folder, "output.blimp-out")))
-                result <- readLines(file.path(folder, "output.blimp-out"))
+                exitcode <- shell(cmd_exe(cmd, save_output))
+                result <- read_output()
             }
         }
     }
+    # Blimp prints its header first, so a run without any output did not get that far
+    if (!any(grepl("[^[:space:]]", c(result, console), useBytes = TRUE))) throw_error(c(
+        "Blimp did not start, or it stopped before writing any output.",
+        "i" = "rblimp tried to run {.file {blimp_path}}.",
+        "i" = "Use {.fn set_blimp} to set the location of Blimp or {.fn install_blimp} to install it."
+    ))
+
     # Remove variable order (a run without one keeps everything but its trailing blank lines)
     sel <- which(result == "VARIABLE ORDER IN IMPUTED DATA:")
     if (length(sel) == 0) sel <- max(which(nzchar(result)), 0) + 2

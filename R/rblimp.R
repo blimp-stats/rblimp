@@ -199,7 +199,10 @@ rblimp <- function(model,
         )
         # Delete temp files on exit
         on.exit(unlink(tmpfolder, recursive = TRUE), add = TRUE)
-    }
+    } else if (!dir.exists(tmpfolder)) throw_error(
+        "The {.arg tmpfolder} {.file {tmpfolder}} does not exist."
+    )
+    tmpfolder <- normalizePath(tmpfolder)
 
     # Check if data is a simulation specification or data.frame
     is_simulation <- inherits(data, "blimp_simulate")
@@ -321,8 +324,10 @@ rblimp <- function(model,
 
     # For data.frame: set data path and remove variables
     # For simulation: keep variables, no data path
+    # The data are in the folder of the input file, where Blimp looks for them, so no folder is
+    # written: Blimp cannot read one with an accent (on Windows), `;`, or `#`
     if (!is_simulation) {
-        imp_file$data <- file.path(tmpfolder, "data.csv")
+        imp_file$data <- "data.csv"
         imp_file$variables <- NULL
     }
 
@@ -330,6 +335,14 @@ rblimp <- function(model,
     fileConn <- file(file.path(tmpfolder, "input.imp"))
     writeLines(as.character(imp_file), fileConn)
     close(fileConn)
+
+    # Remove the results of an earlier model fit in this folder, so they are not read as this one's
+    unlink(file.path(tmpfolder, c("estimates.csv", "iter.csv", "psr.csv", "avgimp.csv", "varimp.csv", "influence.csv")))
+    plot_folder <- file.path(tmpfolder, "plots")
+    unlink(c(
+        file.path(plot_folder, "labels.dat"),
+        list.files(plot_folder, pattern = "^burn[0-9]+\\.csv$", full.names = TRUE)
+    ))
 
     # Run File
     result <- rblimp_source(
@@ -661,7 +674,7 @@ rblimp <- function(model,
 
     names(output$psr) <- lab_names
 
-    if (file.exists(file.path(tmpfolder, "imps.csv"))) {
+    if (!missing(nimps) && file.exists(file.path(tmpfolder, "imps.csv"))) {
         tmp <- read.csv(file.path(tmpfolder, "imps.csv"), skip = 1, header = FALSE)
         file.path(tmpfolder, "imps.csv") |> readLines(1)  |>
             parse_csv_header() -> names(tmp)
@@ -683,7 +696,7 @@ rblimp <- function(model,
     }
 
     # Waldtest
-    if (file.exists(file.path(tmpfolder, "waldtest.csv"))) {
+    if (!missing(waldtest) && file.exists(file.path(tmpfolder, "waldtest.csv"))) {
         output$waldtest <- read.csv(file.path(tmpfolder, "waldtest.csv"), header = TRUE)
     } else {
         output$waldtest <- data.frame(
@@ -695,7 +708,7 @@ rblimp <- function(model,
     }
 
     # Simple
-    if (file.exists(file.path(tmpfolder, "simple.csv"))) {
+    if (!missing(simple) && file.exists(file.path(tmpfolder, "simple.csv"))) {
         output$simple <- read.csv(file.path(tmpfolder, "simple.csv"), skip = 1, header = FALSE)
         file.path(tmpfolder, "simple.csv") |> readLines(1)  |>
             parse_csv_header() |> gsub(",", "", x = _) -> names(output$simple)
