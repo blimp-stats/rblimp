@@ -165,7 +165,7 @@ residual_plot <- function(
         })
         return(as_diagnostic_plot(switch(
             sub("^#", "", x),
-            predicted = resid_vs_predicted(imp_list, outcome, se, status),
+            predicted = resid_vs_predicted(model, imp_list, outcome, se, status),
             case = resid_index(model, imp_list, outcome, index_thresholds, max_labels, bar_level, status),
             cluster = resid_by_cluster(imp_list, outcome, status)
         )))
@@ -185,7 +185,7 @@ inform_no_se <- function() {
 
 #' Internal function for raw residuals against predicted values
 #' @noRd
-resid_vs_predicted <- function(imp_list, outcome, se, status) {
+resid_vs_predicted <- function(model, imp_list, outcome, se, status) {
     if (outcome$level == 2L && is.null(outcome$predicted)) throw_error(c(
         "The level-2 residuals {.val {outcome$name}} have no predicted values.",
         "i" = "Use {.code x = \"#case\"} or a level-2 predictor."
