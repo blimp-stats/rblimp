@@ -49,10 +49,14 @@ rblimp_source <- function(
     output_file <- file.path(folder, "output.blimp-out")
     blimp_path <- path.expand(blimp_path)
 
-    # Quote a path for the shell that runs the command (PowerShell or cmd.exe on Windows)
+    # On Windows, PowerShell prints Blimp's output and keeps a copy of it; cmd.exe cannot do both
+    powershell <- .Platform$OS.type != "unix" && !nopowershell && output != "none" &&
+        (output == "all" || nzchar(Sys.which("powershell")))
+
+    # Quote a path for the shell that runs the command
     quote_path <- if (.Platform$OS.type == "unix") {
         shQuote
-    } else if (output == "all" && !nopowershell) {
+    } else if (powershell) {
         \(x) paste0("'", gsub("'", "''", x, fixed = TRUE), "'")
     } else {
         \(x) shQuote(x, type = "cmd")
@@ -114,6 +118,19 @@ rblimp_source <- function(
                     shell(cmd_exe(cmd, save_output), intern = TRUE)
                 )
                 if (!is.null(attr(console, "status"))) exitcode <- attr(console, "status")
+                result <- read_output()
+            } else if (powershell) {
+                console_file <- tempfile("blimp_console")
+                on.exit(unlink(console_file), add = TRUE)
+                exitcode <- system(paste0(
+                    'powershell -command \" & ', cmd, " ", save_output, " | tee ", quote_path(console_file), '; exit $LASTEXITCODE\"'
+                ))
+                # PowerShell writes the copy as UTF-16
+                if (file.exists(console_file)) {
+                    copy <- file(console_file, encoding = "UCS-2LE")
+                    console <- readLines(copy, warn = FALSE)
+                    close(copy)
+                }
                 result <- read_output()
             } else {
                 exitcode <- shell(cmd_exe(cmd, save_output))
