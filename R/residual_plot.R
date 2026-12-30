@@ -155,7 +155,7 @@ residual_plot <- function(
     )
 
     if (length(x) == 1 && x %in% c("#predicted", "#case", "#cluster")) {
-        uses_se <- x == "#predicted" && outcome$level == 1L && outcome$type %in% c("continuous", "ordinal")
+        uses_se <- x == "#predicted" && !is.null(outcome$predicted) && outcome$type %in% c("continuous", "ordinal")
         if (se && !uses_se) inform_no_se()
         if (bars_asked && x != "#case") inform_no_bars(if (x == "#predicted") {
             "Predicted values differ across imputations, so a case has no single position."
@@ -185,8 +185,8 @@ inform_no_se <- function() {
 #' Internal function for raw residuals against predicted values
 #' @noRd
 resid_vs_predicted <- function(imp_list, outcome, se, status) {
-    if (outcome$level == 2L) throw_error(c(
-        "Level-2 residuals have no predicted values.",
+    if (outcome$level == 2L && is.null(outcome$predicted)) throw_error(c(
+        "The level-2 residuals {.val {outcome$name}} have no predicted values.",
         "i" = "Use {.code x = \"#case\"} or a level-2 predictor."
     ))
     if (outcome$type == "count") throw_error(c(
@@ -195,7 +195,9 @@ resid_vs_predicted <- function(imp_list, outcome, se, status) {
     ))
     if (outcome$type == "nominal") return(binned_plot(model, imp_list, outcome, "#predicted"))
 
-    xy_list <- lapply(imp_list, \(d) data.frame(x = d[[outcome$predicted]], y = d[[outcome$residual]], status = status))
+    # A level-2 residual is one value per cluster
+    keep <- if (outcome$level == 2L) !duplicated(imp_list[[1]][[outcome$cluster]]) else TRUE
+    xy_list <- lapply(imp_list, \(d) data.frame(x = d[[outcome$predicted]], y = d[[outcome$residual]], status = status)[keep, ])
     panel <- list(name = "Predicted", xy_list = xy_list, discrete = FALSE)
     scatter_panels(
         list(panel), se = se, thresholds = NULL,
@@ -229,7 +231,7 @@ resid_vs_predictors <- function(model, imp_list, outcome, x, se, index_threshold
         }
         # Only the special plots this outcome has
         special <- c(
-            if (outcome$level == 1L && outcome$type != "count") "#predicted",
+            if (if (outcome$level == 1L) outcome$type != "count" else !is.null(outcome$predicted)) "#predicted",
             if (outcome$type != "nominal") "#case"
         )
         throw_error(c(

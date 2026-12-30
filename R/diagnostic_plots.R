@@ -36,6 +36,7 @@
 #' | Nominal | `<dv>.<k>.binned`, `<dv>.<k>.<predictor>` for each non-reference category `k`; `<dv>.<predictor>.probability` |
 #' | Count | `<dv>.index`, `<dv>.<predictor>` (Pearson residuals) |
 #' | Level-2 random intercept or latent | `<name>.index`, `<name>.<level-2 predictor>` |
+#' | Level-2 latent with predictors | also `<name>.predicted` |
 #' | Level-2 random slope (`<dv>$<x>[cluster]`) | `<name>.index`, `<name>.<level-2 predictor>` for each predictor interacting with `x` |
 #'
 #' The missingness indicators a DROPOUT command creates are binary ordinal outcomes.
@@ -115,6 +116,9 @@ diagnostic_plots <- function(model, selector, discrete_max_unique = 10L, bars = 
         # Nominal categories are handled with their parent unless selected on their own
         if (!is.null(o$category_of) && o$category_of %in% names(outcomes)) next
         if (o$level == 2L) {
+            # A latent variable without predictors has the same predicted value in every cluster
+            predicted <- if (!is.null(o$predicted)) model@imputations[[1]][[o$predicted]]
+            if (length(unique(predicted)) > 1) add(paste0(dv, ".predicted"), rp(dv, x = "#predicted"))
             add(paste0(dv, ".index"), rp(dv, x = "#case"))
             for (col in diag_outcome_predictors(model, o)$level2) {
                 add(paste0(dv, ".", col), rp(dv, x = col, discrete_max_unique = discrete_max_unique))

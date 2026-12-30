@@ -415,8 +415,9 @@ diag_outcomes <- function(model) {
         rc <- paste0(v, ".residual")
         if (!rc %in% cols || !l2_latents[[v]] %in% cols) next
         out[[v]] <- list(
-            name = v, level = 2L, type = "continuous", residual = rc, parent = v,
-            parent_type = "continuous", cluster = l2_latents[[v]], terms = v
+            name = v, level = 2L, type = "continuous", residual = rc,
+            predicted = if (paste0(v, ".predicted") %in% cols) paste0(v, ".predicted"),
+            parent = v, parent_type = "continuous", cluster = l2_latents[[v]], terms = v
         )
     }
     out
