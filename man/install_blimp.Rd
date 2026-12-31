@@ -12,10 +12,9 @@ per-OS location (\verb{~/.blimp/} on macOS and Linux,
 \verb{\%LOCALAPPDATA\%/Blimp/} on Windows), overridable via the \code{R_BLIMP_HOME}
 environment variable.}
 
-\item{force}{Logical; overwrite an existing managed install, or proceed
-even when a system installation of Blimp is detected. Default \code{FALSE}.
-When both managed and system installations exist, the managed install
-takes precedence in \code{\link{detect_blimp}}.}
+\item{force}{Logical; overwrite an existing managed install. Default
+\code{FALSE}. A system installation of Blimp is left alone. When both exist, the
+managed install takes precedence in \code{\link{detect_blimp}}.}
 
 \item{quiet}{Logical; suppress progress messages. Default \code{FALSE}.}
 
@@ -32,6 +31,10 @@ This is an alternative to installing Blimp via the system installer from
 \url{https://www.appliedmissingdata.com/blimp}.
 }
 \details{
+The install directory is shared with the Blimp app. Installing or updating
+replaces only Blimp itself, not the examples or other versions of Blimp the
+app keeps there.
+
 The install directory location can be overridden globally via the
 \code{R_BLIMP_HOME} environment variable.
 

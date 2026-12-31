@@ -14,8 +14,10 @@ confirmation prompt. Default \code{FALSE}.}
 \code{TRUE} if anything was removed, \code{FALSE} otherwise (invisibly).
 }
 \description{
-Deletes the managed install directory created by \code{\link{install_blimp}}. Does
-not affect system installations of Blimp.
+Deletes the managed install directory created by \code{\link{install_blimp}}. This
+includes everything the Blimp app keeps there, such as the examples and other
+versions of Blimp, and a warning lists them first. Does not affect system
+installations of Blimp.
 }
 \examples{
 \dontshow{if (interactive()) withAutoprint(\{ # examplesIf}

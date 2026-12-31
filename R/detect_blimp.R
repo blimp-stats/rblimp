@@ -77,15 +77,6 @@ detect_blimp_windows <- function(exec) {
 
 # rblimp env to store exec position location
 rblimp.env <- new.env(parent = emptyenv())
-rblimp.env$beta <- FALSE # Default no beta
-
-#' Internal function to set beta version of blimp
-#' @importFrom cli cli_alert_warning
-#' @noRd
-set_blimp_beta <- function() {
-    rblimp.env$beta <- TRUE
-    cli::cli_alert_warning("Setting beta does not persist on exit.")
-}
 
 #' Internal: are automatic update checks enabled?
 #' Disabled when `options(check_blimp_update = FALSE)` or env var
@@ -146,25 +137,20 @@ check_blimp_update <- function() {
 #' @description
 #' This function can set the Blimp executable location if it cannot be autodetected.
 #' @param exec a character string for the Blimp executable's location
-#' @param beta a logical value. If true [`rblimp::rblimp`] will use the beta version which must be installed
 #' @details
 #' By default [`rblimp::rblimp`] tries to determine the location of Blimp's computational engine based on
 #' standard operating system installation locations. This function is useful for non standard installations
-#' or when wanting to use a beta version of blimp's computational engine (which must be installed via the updater).
+#' or when wanting to use another version of blimp's computational engine.
 #' @returns
 #' `TRUE` if the executable is successfully set; otherwise, it produces an error.
 #' @examplesIf has_blimp()
 #' # example code
 #' # Use blimp executable at `filepath` location
 #' \dontrun{set_blimp('filepath')}
-#'
-#' # Use default blimp location but beta build
-#' set_blimp(beta = TRUE)
 #' @export
-set_blimp <- function(exec, beta = FALSE) {
+set_blimp <- function(exec) {
     if (missing(exec) || is.null(exec)) {
-        if (beta) set_blimp_beta()
-        else  rblimp.env$exec <- NULL
+        rblimp.env$exec <- NULL
         return(invisible(TRUE))
     }
     # Check if file exists and error it it doesn't
@@ -229,14 +215,13 @@ detect_blimp <- function(prompt = TRUE) {
 
     # Otherwise try to find
     user_os <- tolower(R.Version()$os)
-    exec <- if(rblimp.env$beta) "blimp-beta" else "blimp"
     system_result <- tryCatch({
         if (grepl("darwin", user_os)) {
-            detect_blimp_macos(exec)
+            detect_blimp_macos("blimp")
         } else if (grepl("linux", user_os)) {
-            detect_blimp_linux(exec)
+            detect_blimp_linux("blimp")
         } else if (grepl("windows", user_os) || grepl("mingw32", user_os)) {
-            detect_blimp_windows(paste0(exec, ".exe"))
+            detect_blimp_windows("blimp.exe")
         } else {
             throw_error("Unable to detect Operating System.")
         }

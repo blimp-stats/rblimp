@@ -225,26 +225,6 @@ blimp_root <- function() {
     blimp_default_dir()
 }
 
-#' Internal: detect an existing system (non-managed) Blimp install
-#' Returns the executable path or NULL.
-#' @noRd
-detect_system_blimp <- function() {
-    user_os <- tolower(R.Version()$os)
-    exec <- if (isTRUE(rblimp.env$beta)) "blimp-beta" else "blimp"
-    sys_paths <- character()
-    if (grepl("darwin", user_os)) {
-        sys_paths <- c(
-            paste0("/Applications/Blimp/", exec),
-            path.expand(paste0("~/Applications/Blimp/", exec))
-        )
-    } else if (grepl("windows", user_os) || grepl("mingw32", user_os)) {
-        sys_paths <- paste0("C:\\Program Files\\Blimp\\", exec, ".exe")
-    }
-    found <- sys_paths[file.exists(sys_paths)]
-    if (length(found)) return(found[1])
-    NULL
-}
-
 #' Internal: locate the managed Blimp executable
 #' Returns path string or NULL.
 #' @noRd
@@ -254,14 +234,17 @@ detect_managed_blimp <- function() {
     find_blimp_exec(dir)
 }
 
+#' Internal: file name of the blimp executable
+#' @noRd
+blimp_exec_name <- function() {
+    if (.Platform$OS.type == "windows") "blimp.exe" else "blimp"
+}
+
 #' Internal: search an extracted install tree for the blimp executable
 #' @noRd
 find_blimp_exec <- function(dir) {
-    is_win <- .Platform$OS.type == "windows"
-    exec_name <- if (isTRUE(rblimp.env$beta)) "blimp-beta" else "blimp"
-    if (is_win) exec_name <- paste0(exec_name, ".exe")
     matches <- list.files(
-        dir, pattern = paste0("^", exec_name, "$"),
+        dir, pattern = paste0("^", blimp_exec_name(), "$"),
         recursive = TRUE, full.names = TRUE, ignore.case = TRUE
     )
     if (length(matches) == 0L) return(NULL)
@@ -374,6 +357,32 @@ extract_blimp_archive <- function(archive_file, dir) {
 }
 
 
+#' Internal: put a new executable in place of the installed one
+#' Only the executable is touched: the Blimp app keeps the examples, archived
+#' versions and more in the same directory. Windows cannot replace a program
+#' that is running, only rename it, so there the old one is set aside first.
+#' @noRd
+replace_blimp_exec <- function(from, to) {
+    move <- function(a, b) isTRUE(suppressWarnings(file.rename(a, b)))
+    if (move(from, to)) return(invisible())
+
+    failed <- c(
+        "Could not write Blimp to {.path {to}}.",
+        "i" = "If Blimp is running, wait for it to finish and try again."
+    )
+    if (.Platform$OS.type != "windows") throw_error(failed)
+
+    aside <- tempfile(".install-", tmpdir = dirname(to))
+    if (!move(to, aside)) throw_error(failed)
+    if (!move(from, to)) {
+        if (!move(aside, to)) {
+            failed <- c(failed, "i" = "The Blimp you had is now {.path {aside}}.")
+        }
+        throw_error(failed)
+    }
+    unlink(aside, force = TRUE)
+}
+
 #' Internal: confirm installation interactively, with a privacy disclosure.
 #' Calls `show_privacy_notice()` so the user sees what installing means before
 #' they answer (and so the sentinel is marked, preventing the same notice
@@ -400,15 +409,18 @@ confirm_install <- function() {
 #'   per-OS location (`~/.blimp/` on macOS and Linux,
 #'   `%LOCALAPPDATA%/Blimp/` on Windows), overridable via the `R_BLIMP_HOME`
 #'   environment variable.
-#' @param force Logical; overwrite an existing managed install, or proceed
-#'   even when a system installation of Blimp is detected. Default `FALSE`.
-#'   When both managed and system installations exist, the managed install
-#'   takes precedence in [`detect_blimp`].
+#' @param force Logical; overwrite an existing managed install. Default
+#'   `FALSE`. A system installation of Blimp is left alone. When both exist, the
+#'   managed install takes precedence in [`detect_blimp`].
 #' @param quiet Logical; suppress progress messages. Default `FALSE`.
 #' @param linux_variant Optional character; `"ubuntu"` or `"rhel8"`. When `NULL`
 #'   (default), the variant is auto-detected from `/etc/os-release`. Ignored on
 #'   macOS and Windows.
 #' @details
+#' The install directory is shared with the Blimp app. Installing or updating
+#' replaces only Blimp itself, not the examples or other versions of Blimp the
+#' app keeps there.
+#'
 #' The install directory location can be overridden globally via the
 #' `R_BLIMP_HOME` environment variable.
 #'
@@ -461,24 +473,22 @@ install_blimp <- function(dir = NULL, force = FALSE, quiet = FALSE,
         )
     }
 
-    sys_path <- detect_system_blimp()
-    if (!is.null(sys_path) && !force) {
-        throw_error(c(
-            "A system installation of Blimp was found at:",
-            "i" = sys_path,
-            "i" = "Uninstall it first, or pass {.code force = TRUE} to install the managed version alongside it.",
-            "i" = "When both exist, the managed install takes precedence in {.fn detect_blimp}."
-        ))
-    }
-
     if (is.null(dir)) dir <- blimp_root()
+    dir <- path.expand(dir)
 
-    if (dir.exists(dir) &&
-        length(list.files(dir, all.files = TRUE, no.. = TRUE)) > 0L &&
-        !force) {
+    if (!is.null(find_blimp_exec(dir)) && !force) {
         throw_error(c(
             "Blimp is already installed at {.path {dir}}.",
             "i" = "Pass {.code force = TRUE} to reinstall."
+        ))
+    }
+
+    exec <- file.path(dir, blimp_exec_name())
+    if (dir.exists(exec)) {
+        throw_error(c(
+            "Blimp cannot be installed in {.path {dir}}.",
+            "i" = "There is a folder where Blimp would go: {.path {exec}}",
+            "i" = "Choose another {.arg dir}."
         ))
     }
 
@@ -531,16 +541,19 @@ install_blimp <- function(dir = NULL, force = FALSE, quiet = FALSE,
         }
     }
 
-    if (dir.exists(dir) && force) {
-        unlink(dir, recursive = TRUE, force = TRUE)
-    }
     dir.create(dir, recursive = TRUE, showWarnings = FALSE)
 
     if (!quiet) cli::cli_alert_info("Extracting archive...")
-    extract_blimp_archive(archive_file, dir)
+    # Inside the install directory, so that the last step is a rename.
+    staging <- tempfile(".install-", tmpdir = dir)
+    if (!dir.create(staging, showWarnings = FALSE)) {
+        throw_error("Cannot write to {.path {dir}}.")
+    }
+    on.exit(unlink(staging, recursive = TRUE, force = TRUE), add = TRUE)
+    extract_blimp_archive(archive_file, staging)
 
-    exec <- find_blimp_exec(dir)
-    if (is.null(exec)) {
+    extracted <- find_blimp_exec(staging)
+    if (is.null(extracted)) {
         throw_error(c(
             "Could not locate the Blimp executable after extraction.",
             "i" = "Install dir: {.path {dir}}"
@@ -549,8 +562,16 @@ install_blimp <- function(dir = NULL, force = FALSE, quiet = FALSE,
 
     # Ensure executable bit is set on Unix
     if (.Platform$OS.type == "unix") {
-        suppressWarnings(Sys.chmod(exec, mode = "0755"))
+        suppressWarnings(Sys.chmod(extracted, mode = "0755"))
     }
+
+    replace_blimp_exec(extracted, exec)
+    # Where Blimp was put on Linux before, and the Blimp app does not look.
+    unlink(file.path(dir, "blimp_binary"), recursive = TRUE, force = TRUE)
+    # Left by an install that was cut short, or on Windows by a running Blimp.
+    leftovers <- list.files(dir, "^\\.install-", all.files = TRUE, full.names = TRUE)
+    old <- difftime(Sys.time(), file.mtime(leftovers), units = "days") > 1
+    unlink(leftovers[old %in% TRUE], recursive = TRUE, force = TRUE)
 
     writeLines(manifest$version, file.path(dir, ".blimp_version"))
 
@@ -565,8 +586,10 @@ install_blimp <- function(dir = NULL, force = FALSE, quiet = FALSE,
 
 #' Remove the managed Blimp installation
 #' @description
-#' Deletes the managed install directory created by [`install_blimp`]. Does
-#' not affect system installations of Blimp.
+#' Deletes the managed install directory created by [`install_blimp`]. This
+#' includes everything the Blimp app keeps there, such as the examples and other
+#' versions of Blimp, and a warning lists them first. Does not affect system
+#' installations of Blimp.
 #' @param quiet Logical; suppress messages and skip the interactive
 #'   confirmation prompt. Default `FALSE`.
 #' @returns
@@ -585,6 +608,12 @@ uninstall_blimp <- function(quiet = FALSE) {
         }
         return(invisible(FALSE))
     }
+    others <- setdiff(list.files(dir), c("blimp", "blimp.exe", "blimp_binary"))
+    if (length(others) > 0L && !quiet) {
+        cli::cli_alert_warning(
+            "This also removes what else is in {.path {dir}}: {.file {others}}."
+        )
+    }
     if (interactive() && !quiet) {
         ans <- readline(paste0("Remove ", dir, "? (Yes/No): "))
         if (!isTRUE(tolower(ans) %in% c("y", "yes"))) {
@@ -593,6 +622,12 @@ uninstall_blimp <- function(quiet = FALSE) {
         }
     }
     unlink(dir, recursive = TRUE, force = TRUE)
+    if (dir.exists(dir)) {
+        throw_error(c(
+            "Could not remove everything in {.path {dir}}.",
+            "i" = "If Blimp is running, wait for it to finish and try again."
+        ))
+    }
     if (!quiet) cli::cli_alert_success("Removed {.path {dir}}.")
     invisible(TRUE)
 }
